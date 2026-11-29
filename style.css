@@ -152,3 +152,7 @@ body.day .btn.rnd.on svg{color:#fff}
 .poi i svg{width:14px;height:14px}
 .poi.big{font-size:15px}.poi.big i{width:30px;height:30px}.poi.big i svg{width:17px;height:17px}
 .poi span{max-width:160px;overflow:hidden;text-overflow:ellipsis}
+.tapcard{min-width:220px}
+.tc-name{font-size:20px;font-weight:800;line-height:1.2}
+.tc-addr{font-size:15px;color:var(--m);margin-top:4px}
+.tapcard .tc-go{width:100%;margin-top:12px;min-height:54px;font-size:20px}

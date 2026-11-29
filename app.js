@@ -158,7 +158,35 @@ $('searchForm').onsubmit = async e => {
     });
   } catch (err) { ul.innerHTML = '<li>შეცდომა: ' + esc(err.message) + '</li>'; }
 };
-map.on('click', () => { if (!$('results').hidden && $('results').children.length) $('results').hidden = true; });
+// Tap anywhere on the map: show what is there (shop, building, address) with a "go" button
+let lastRev = 0;
+map.on('click', async e => {
+  if (!$('results').hidden && $('results').children.length) { $('results').hidden = true; return; }
+  if (navigating || !$('settings').hidden) return;
+  const el = document.createElement('div'); el.className = 'tapcard';
+  el.innerHTML = '<div class="tc-name">…</div>';
+  const pop = L.popup({ closeButton: true, autoPan: true, maxWidth: 320 }).setLatLng(e.latlng).setContent(el).openOn(map);
+  // nearest labelled place we already have (malls, brands, fuel)
+  let near = null, nd = 1e9;
+  if (poiAll) for (const [lat, lng, name] of poiAll) { const d = dist({ lat, lng }, e.latlng); if (d < nd) { nd = d; near = { lat, lng, name }; } }
+  const pxPerM = 256 * 2 ** map.getZoom() / (40075016 * Math.cos(e.latlng.lat * Math.PI / 180));
+  let name = '', addr = '', at = e.latlng;
+  if (near && nd * pxPerM < 30) { name = near.name; at = L.latLng(near.lat, near.lng); }
+  try {
+    await new Promise(r => setTimeout(r, Math.max(0, 1100 - (Date.now() - lastRev)))); lastRev = Date.now(); // Nominatim: max 1 request/second
+    const q = new URLSearchParams({ lat: at.lat, lon: at.lng, format: 'jsonv2', zoom: 18, addressdetails: 1, 'accept-language': 'ka,en' });
+    const r = await (await fetch('https://nominatim.openstreetmap.org/reverse?' + q)).json();
+    const a = r.address || {};
+    if (!name) name = r.name || [a.road, a.house_number].filter(Boolean).join(' ') || 'არჩეული წერტილი';
+    addr = [a.road && a.road !== name ? a.road + (a.house_number ? ' ' + a.house_number : '') : '', a.suburb || a.city_district, a.city || a.town || a.village].filter(Boolean).join(', ');
+  } catch { if (!name) name = 'არჩეული წერტილი'; }
+  if (!map.hasLayer(pop)) return;
+  el.innerHTML = `<div class="tc-name"></div><div class="tc-addr"></div><button class="btn on tc-go">წასვლა</button>`;
+  el.querySelector('.tc-name').textContent = name;
+  el.querySelector('.tc-addr').textContent = addr;
+  el.querySelector('.tc-go').onclick = () => { map.closePopup(); setDestination(at.lat, at.lng, name, addr); };
+  pop.update();
+});
 map.on('contextmenu', e => setDestination(e.latlng.lat, e.latlng.lng, 'არჩეული წერტილი', `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`));
 
 /* ---------- Routing (OSRM) ---------- */
@@ -195,7 +223,7 @@ function selectRoute(idx, fit) {
   // alternatives: grey, tap to choose
   if (!navigating) routes.forEach((r, k) => {
     if (k === idx) return;
-    const line = L.polyline(r.geometry.coordinates.map(([x, y]) => [y, x]), { color: '#8a939e', weight: 9, opacity: .8 })
+    const line = L.polyline(r.geometry.coordinates.map(([x, y]) => [y, x]), { color: '#8a939e', weight: 9, opacity: .8, bubblingMouseEvents: false })
       .on('click', () => selectRoute(k, false)).addTo(map);
     const diff = Math.round((r.duration - route.duration) / 60);
     line.bindTooltip(`${diff > 0 ? '+' : ''}${diff} წთ · ${fmtDist(r.distance)}`, { permanent: true, direction: 'center', className: 'altTip' });
@@ -384,7 +412,7 @@ async function drawChargers() {
   if (!chargersOn) return;
   const pts = await loadChargers();
   if (!chargersOn) return;
-  chargerLayer = L.layerGroup(pts.map(p => L.circleMarker([p.lat, p.lng], { renderer: poiCanvas, radius: 9, weight: 3, color: '#fff', fillColor: p.src === 'ocm' ? '#0f7a8a' : '#1f9d55', fillOpacity: 1 })
+  chargerLayer = L.layerGroup(pts.map(p => L.circleMarker([p.lat, p.lng], { renderer: poiCanvas, bubblingMouseEvents: false, radius: 9, weight: 3, color: '#fff', fillColor: p.src === 'ocm' ? '#0f7a8a' : '#1f9d55', fillOpacity: 1 })
     .bindPopup(`<b>${esc(p.name)}</b>${p.op && p.op !== p.name ? '<br>' + esc(p.op) : ''}${p.plugs ? '<br>🔌 ' + esc(p.plugs) : ''}<br><small style="color:#9aa3ae">${p.src === 'ocm' ? 'Open Charge Map (CC BY 4.0)' : 'OpenStreetMap'}</small><button class="btn on" data-go="${p.lat},${p.lng}" data-name="${esc(p.name)}">წასვლა</button>`))).addTo(map);
 }
 $('toggleChargers').onclick = () => { chargersOn = !chargersOn; store.set('chargersOn', chargersOn); drawChargers(); };
@@ -411,7 +439,7 @@ function drawCams() {
   $('toggleCams').classList.toggle('on', camsOn);
   if (!camsOn) return;
   camLayer = L.layerGroup([
-    ...osmCams.map(c => L.circleMarker([c.lat, c.lng], { renderer: poiCanvas, radius: 8, weight: 3, color: '#fff', fillColor: '#ff4d55', fillOpacity: 1 }).bindPopup(`სიჩქარის კამერა${c.tags.maxspeed ? '<br>ლიმიტი: ' + esc(c.tags.maxspeed) : ''}<br><small style="color:#9aa3ae">OpenStreetMap</small>`)),
+    ...osmCams.map(c => L.circleMarker([c.lat, c.lng], { renderer: poiCanvas, bubblingMouseEvents: false, radius: 8, weight: 3, color: '#fff', fillColor: '#ff4d55', fillOpacity: 1 }).bindPopup(`სიჩქარის კამერა${c.tags.maxspeed ? '<br>ლიმიტი: ' + esc(c.tags.maxspeed) : ''}<br><small style="color:#9aa3ae">OpenStreetMap</small>`)),
     ...userCams.map(c => L.marker([c.lat, c.lng], { zIndexOffset: 2000, icon: L.divIcon({ className: '', html: `<div class="cam user">${CAM}</div>`, iconSize: [30, 30] }) }).bindPopup(`ჩემი დამატებული კამერა<button class="btn end" data-delcam="${esc(c.id)}">წაშლა</button>`))
   ]).addTo(map);
 }
