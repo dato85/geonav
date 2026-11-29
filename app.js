@@ -1,5 +1,5 @@
 /* GeoNav — free OSM navigation for the Tesla browser.
-   Map data © OpenStreetMap contributors (ODbL). Tiles © CARTO. Search: Nominatim. Routing: OSRM demo server.
+   Map data © OpenStreetMap contributors (ODbL). Tiles: openstreetmap.org (dark via CSS filter). Search: Nominatim. Routing: OSRM demo server.
    Charger data: OpenStreetMap + Open Charge Map (CC BY 4.0, optional free API key). */
 (() => {
 'use strict';
@@ -52,10 +52,9 @@ const CAR = '<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="28" fill="#2f7b
 /* ---------- Map ---------- */
 const last = store.get('lastView', { lat: 41.7151, lng: 44.8271, z: 13 }); // Tbilisi
 const map = L.map('map', { zoomControl: false }).setView([last.lat, last.lng], last.z);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-  maxZoom: 20, subdomains: 'abcd',
-  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>'
-}).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, className: 'dark-tiles',
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
 map.on('moveend', () => { const c = map.getCenter(); store.set('lastView', { lat: c.lat, lng: c.lng, z: map.getZoom() }); });
 $('zoomIn').onclick = () => map.zoomIn();
 $('zoomOut').onclick = () => map.zoomOut();

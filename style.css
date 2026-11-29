@@ -3,6 +3,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--t);font-family:"Noto Sans Georgian",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 #map{position:absolute;inset:0;background:var(--bg)}
+.dark-tiles{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6)}
 .leaflet-container{background:var(--bg);font-family:inherit}
 .leaflet-control-attribution{background:rgba(0,0,0,.55)!important;color:#aaa!important;font-size:11px}
 .leaflet-control-attribution a{color:#ccc!important}

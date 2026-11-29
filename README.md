@@ -4,7 +4,7 @@
 
 **გახსნა:** https://dato85.github.io/geonav
 
-- რუკა: © OpenStreetMap contributors, © CARTO
+- რუკა: © OpenStreetMap contributors (tile.openstreetmap.org)
 - ძებნა: Nominatim (OpenStreetMap)
 - მარშრუტი: OSRM
 - დამტენები: OpenStreetMap + Open Charge Map (CC BY 4.0, სურვილისამებრ: გახსენით ერთხელ `?ocm=თქვენი_გასაღები`)
