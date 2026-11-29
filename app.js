@@ -768,7 +768,9 @@ drawPlaces();
 
 loadCams();
 drawChargers();
-if ('geolocation' in navigator) {
+const fromParam = new URLSearchParams(location.search).get('from'); // testing: ?from=lat,lng sets a fixed start point
+if (fromParam) { const [la, ln] = fromParam.split(',').map(Number); onPos({ coords: { latitude: la, longitude: ln, speed: 0, accuracy: 5 } }); setFollow(true); }
+else if ('geolocation' in navigator) {
   navigator.geolocation.watchPosition(onPos, e => toast('GPS: ' + e.message), { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
 } else toast('GPS მიუწვდომელია');
 })();
