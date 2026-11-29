@@ -340,7 +340,7 @@ function drawCams() {
   if (!camsOn) return;
   camLayer = L.layerGroup([
     ...osmCams.map(c => L.marker([c.lat, c.lng], { icon: L.divIcon({ className: '', html: `<div class="cam">${CAM}</div>`, iconSize: [30, 30] }) }).bindPopup(`სიჩქარის კამერა${c.tags.maxspeed ? '<br>ლიმიტი: ' + esc(c.tags.maxspeed) : ''}<br><small style="color:#9aa3ae">OpenStreetMap</small>`)),
-    ...userCams.map(c => L.marker([c.lat, c.lng], { icon: L.divIcon({ className: '', html: `<div class="cam user">${CAM}</div>`, iconSize: [30, 30] }) }).bindPopup(`ჩემი დამატებული კამერა<button class="btn end" data-delcam="${esc(c.id)}">წაშლა</button>`))
+    ...userCams.map(c => L.marker([c.lat, c.lng], { zIndexOffset: 2000, icon: L.divIcon({ className: '', html: `<div class="cam user">${CAM}</div>`, iconSize: [30, 30] }) }).bindPopup(`ჩემი დამატებული კამერა<button class="btn end" data-delcam="${esc(c.id)}">წაშლა</button>`))
   ]).addTo(map);
 }
 async function loadCams() {
@@ -349,12 +349,24 @@ async function loadCams() {
   drawCams();
 }
 $('toggleCams').onclick = () => { camsOn = !camsOn; store.set('camsOn', camsOn); drawCams(); };
+function removeUserCam(id) {
+  userCams = userCams.filter(c => c.id !== id); store.set('userCams', userCams); drawCams(); checkCameras();
+  toast('კამერა წაიშალა');
+}
 $('addCam').onclick = () => {
   const p = me || map.getCenter();
-  userCams.push({ id: 'u' + Date.now(), lat: p.lat, lng: p.lng });
-  store.set('userCams', userCams); drawCams();
-  toast(me ? 'კამერა დაემატა შენს მდებარეობაზე' : 'კამერა დაემატა რუკის ცენტრში');
+  const near = userCams.find(c => dist(p, c) < 50);
+  if (near) { removeUserCam(near.id); return; }
+  const cam = { id: 'u' + Date.now(), lat: p.lat, lng: p.lng };
+  userCams.push(cam); store.set('userCams', userCams); drawCams();
+  toastAction(me ? 'კამერა დაემატა' : 'კამერა დაემატა რუკის ცენტრში', 'გაუქმება', () => removeUserCam(cam.id));
 };
+function toastAction(msg, label, fn) {
+  const t = $('toast'); t.innerHTML = ''; t.append(msg + ' ');
+  const b = document.createElement('button'); b.className = 'btn'; b.textContent = label; b.style.marginLeft = '12px'; b.style.minHeight = '48px';
+  b.onclick = () => { t.hidden = true; fn(); }; t.appendChild(b); t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.hidden = true, 6000);
+}
 const warned = new Set();
 function checkCameras() {
   if (!camsOn || !me) { $('camw').hidden = $('lim').hidden = true; return; }
@@ -362,6 +374,11 @@ function checkCameras() {
   for (const c of [...osmCams, ...userCams]) { const d = dist(me, c); if (d < nd) { nd = d; nearest = c; } }
   if (nearest && nd < CAM_WARN_M) {
     $('camw').hidden = false; $('camw').innerHTML = `${CAM}კამერა ${Math.round(nd / 10) * 10} მ`;
+    if (userCams.includes(nearest)) {
+      const b = document.createElement('button'); b.className = 'btn'; b.textContent = '✕ წაშლა';
+      b.style.cssText = 'min-height:44px;margin-left:8px;font-size:18px;background:#0006;border-color:#fff6';
+      b.onclick = () => removeUserCam(nearest.id); $('camw').appendChild(b);
+    }
     const lim = parseInt(nearest.tags?.maxspeed);
     $('lim').hidden = !lim; $('lim').textContent = lim || '';
     if (!warned.has(nearest.id)) { warned.add(nearest.id); beep(3, 1400); }
