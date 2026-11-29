@@ -176,24 +176,43 @@ async function setDestination(lat, lng, name, addr = '') {
 function waitForGps() {
   const iv = setInterval(() => { if (!dest) clearInterval(iv); else if (me) { clearInterval(iv); calcRoute(true); } }, 1000);
 }
-async function calcRoute(fit) {
+let routes = [], altLines = [];
+async function calcRoute(fit, reroute) {
   if (!me || !dest) return;
   try {
-    const url = `${OSRM}${me.lng},${me.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true`;
+    const url = `${OSRM}${me.lng},${me.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true&alternatives=${navigating ? 'false' : '3'}`;
     const j = await (await fetch(url)).json();
     if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code);
-    route = j.routes[0]; stepIdx = 0; voice.played.clear();
-    const coords = route.geometry.coordinates.map(([x, y]) => [y, x]);
-    routeCasing && routeCasing.remove(); routeLine && routeLine.remove();
-    routeCasing = L.polyline(coords, { color: '#0a2a66', weight: 14, opacity: .95, interactive: false }).addTo(map);
-    routeLine = L.polyline(coords, { color: '#2f7bff', weight: 9, opacity: 1, interactive: false }).addTo(map);
-    if (fit) fitRoute();
-    $('rDist').textContent = fmtDist(route.distance);
-    $('rTime').textContent = fmtTime(route.duration);
-    $('rEta').textContent = fmtClock(route.duration);
-    countChargersOnRoute();
-    if (navigating) updateNav();
+    routes = j.routes;
+    selectRoute(0, fit);
+    if (reroute) { toast('მარშრუტი გადაითვალა', 3000); beep(2, 660); }
   } catch (err) { toast('მარშრუტი ვერ მოიძებნა: ' + err.message, 4000); }
+}
+function selectRoute(idx, fit) {
+  route = routes[idx]; stepIdx = 0; voice.played.clear();
+  altLines.forEach(l => l.remove()); altLines = [];
+  routeCasing && routeCasing.remove(); routeLine && routeLine.remove();
+  // alternatives: grey, tap to choose
+  if (!navigating) routes.forEach((r, k) => {
+    if (k === idx) return;
+    const line = L.polyline(r.geometry.coordinates.map(([x, y]) => [y, x]), { color: '#8a939e', weight: 9, opacity: .8 })
+      .on('click', () => selectRoute(k, false)).addTo(map);
+    const diff = Math.round((r.duration - route.duration) / 60);
+    line.bindTooltip(`${diff > 0 ? '+' : ''}${diff} წთ · ${fmtDist(r.distance)}`, { permanent: true, direction: 'center', className: 'altTip' });
+    altLines.push(line);
+  });
+  const coords = route.geometry.coordinates.map(([x, y]) => [y, x]);
+  routeCasing = L.polyline(coords, { color: '#0a2a66', weight: 14, opacity: .95, interactive: false }).addTo(map);
+  routeLine = L.polyline(coords, { color: '#2f7bff', weight: 9, opacity: 1, interactive: false }).addTo(map);
+  if (fit) fitRoute();
+  $('rDist').textContent = fmtDist(route.distance);
+  $('rTime').textContent = fmtTime(route.duration);
+  $('rEta').textContent = fmtClock(route.duration);
+  $('alts').hidden = routes.length < 2 || navigating;
+  $('alts').innerHTML = routes.map((r, k) => `<button class="btn small ${k === idx ? 'on' : ''}" data-k="${k}">${fmtTime(r.duration)}<small>${fmtDist(r.distance)}</small></button>`).join('');
+  $('alts').querySelectorAll('button').forEach(b => b.onclick = () => selectRoute(+b.dataset.k, false));
+  countChargersOnRoute();
+  if (navigating) updateNav();
 }
 function fitRoute() {
   if (!routeLine) return;
@@ -206,12 +225,14 @@ function clearAll() {
   route = dest = null;
   [routeLine, routeCasing, destMarker].forEach(l => l && l.remove());
   routeLine = routeCasing = destMarker = null;
+  altLines.forEach(l => l.remove()); altLines = []; routes = [];
   $('dstBox').hidden = true; $('q').value = '';
 }
 $('clearRoute').onclick = clearAll;
 $('startNav').onclick = () => {
   if (!route) { toast('ჯერ მარშრუტი არ არის'); return; }
   navigating = true; document.body.classList.add('nav');
+  altLines.forEach(l => l.remove()); altLines = []; $('alts').hidden = true;
   $('man').hidden = $('eta').hidden = false;
   setFollow(true); unlockAudio();
   if (me) map.setView([me.lat, me.lng], 17);
@@ -261,7 +282,7 @@ function updateNav() {
   if (!route || !me) return;
   const off = me.off ?? distToRoute(me);
   if (off > OFF_ROUTE_M && me.acc < 60 && Date.now() - lastReroute > 15000) { // skip on jumpy Wi-Fi location
-    lastReroute = Date.now(); toast('მარშრუტის გადათვლა…'); calcRoute(false); return;
+    lastReroute = Date.now(); calcRoute(false, true); return;
   }
   const steps = route.legs[0].steps;
   if (stepIdx === 0) stepIdx = 1; // step 0 is "depart"; show the first real manoeuvre

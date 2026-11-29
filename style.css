@@ -141,3 +141,9 @@ body.day .btn.rnd.on svg{color:#fff}
 .saveas .btn{background:var(--s2)}
 .pinfo{display:flex;flex-direction:column;min-width:0}.pinfo small{color:var(--m);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 #ov:has(#dstBox:not([hidden])) .places{display:none}
+.alts{display:flex;gap:8px;flex-wrap:wrap}
+.alts .btn{flex:1;flex-direction:column;gap:2px;min-height:58px;background:var(--s2);font-size:18px}
+.alts .btn small{font-size:13px;font-weight:400;opacity:.8}
+.alts .btn.on{background:var(--a);color:#fff}
+.altTip{background:var(--pop);color:var(--t);border:1px solid var(--line);font-size:15px;font-weight:700;border-radius:10px;padding:4px 10px;box-shadow:0 3px 10px #0006}
+.altTip::before{display:none}
