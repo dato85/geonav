@@ -5,7 +5,18 @@
 'use strict';
 
 const GE_BBOX = [41.0, 40.0, 43.6, 46.8]; // south, west, north, east (Georgia)
-const OVERPASS = 'https://overpass-api.de/api/interpreter';
+const OVERPASS_MIRRORS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+async function overpassPost(q) { // try free public mirrors in turn
+  let err;
+  for (const u of OVERPASS_MIRRORS) {
+    try {
+      const r = await fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      if (r.ok) return await r.json();
+      err = new Error('Overpass ' + r.status);
+    } catch (e) { err = e; }
+  }
+  throw err;
+}
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
 const OCM = 'https://api.openchargemap.io/v3/poi/';
@@ -107,7 +118,8 @@ function onPos(p, sim) {
   if (navigating && routeLine) {
     const sn = snapToRoute(me);
     me.off = sn.d;
-    if (sn.d < SNAP_M) { me.lat = sn.lat; me.lng = sn.lng; heading = sn.bearing; }
+    if (sn.d < SNAP_M) { me.lat = sn.lat; me.lng = sn.lng; heading = sn.bearing; roadLimit = limitNear(me); }
+    else roadLimit = null;
   }
   if (!meMarker) meMarker = L.marker([me.lat, me.lng], { icon: L.divIcon({ className: 'car', html: CAR, iconSize: [52, 52] }), zIndexOffset: 1000, interactive: false }).addTo(map);
   else meMarker.setLatLng([me.lat, me.lng]);
@@ -214,6 +226,7 @@ async function calcRoute(fit, reroute) {
     routes = j.routes;
     selectRoute(0, fit);
     if (reroute) { toast('მარშრუტი გადაითვალა', 3000); beep(2, 660); }
+    if (navigating) loadRouteLimits();
   } catch (err) { toast('მარშრუტი ვერ მოიძებნა: ' + err.message, 4000); }
 }
 function selectRoute(idx, fit) {
@@ -259,7 +272,7 @@ function clearAll() {
 $('clearRoute').onclick = clearAll;
 $('startNav').onclick = () => {
   if (!route) { toast('ჯერ მარშრუტი არ არის'); return; }
-  navigating = true; document.body.classList.add('nav');
+  navigating = true; document.body.classList.add('nav'); loadRouteLimits();
   altLines.forEach(l => l.remove()); altLines = []; $('alts').hidden = true;
   $('man').hidden = $('eta').hidden = false;
   setFollow(true); unlockAudio();
@@ -283,6 +296,44 @@ function stepLabel(s) {
   return s.name || MOD_KA[m] || 'გააგრძელეთ';
 }
 let projCache = { line: null, pts: [] };
+// Speed limit of the road you're on: OSM maxspeed of the roads along the route (fetched once per route)
+// Georgian defaults when the tag is a zone: town 60, outside towns 90, motorway 110, living street 20.
+let roadLimit = null, camLimit = null, limWays = [], limFor = null;
+function parseMax(t) {
+  const v = (t.maxspeed || '').trim();
+  if (/^\d+$/.test(v)) return +v;
+  if (/mph$/.test(v)) return Math.round(parseInt(v) * 1.609);
+  const z = { 'GE:urban': 60, 'GE:rural': 90, 'GE:motorway': 110, 'GE:living_street': 20, walk: 20 }[v];
+  if (z) return z;
+  if (t.highway === 'motorway') return 110;
+  if (t.highway === 'living_street') return 20;
+  return null; // not tagged: better to show nothing than a guess
+}
+async function loadRouteLimits() {
+  const r = route; if (!r || limFor === r) return; limFor = r; limWays = [];
+  const c = r.geometry.coordinates, step = Math.max(1, Math.ceil(c.length / 250));
+  const pts = c.filter((_, i) => i % step === 0 || i === c.length - 1).map(([x, y]) => `${y.toFixed(5)},${x.toFixed(5)}`).join(',');
+  try {
+    const js = await overpassPost(`[out:json][timeout:60];way(around:15,${pts})["highway"]["highway"!~"footway|path|cycleway|steps|pedestrian|track"];out tags geom;`);
+    if (limFor !== r) return;
+    limWays = js.elements.filter(w => w.geometry).map(w => {
+      const g = w.geometry.map(p => map.project([p.lat, p.lon], 17));
+      return { lim: parseMax(w.tags || {}), pts: g, bb: L.bounds(g).pad ? L.bounds(g) : null };
+    });
+  } catch (e) { limFor = null; limRetry = Date.now(); }
+}
+let limRetry = 0;
+function limitNear(p) {
+  if (!limWays.length) return null;
+  const P = map.project([p.lat, p.lng], 17), tol = 25 / pxToM(p.lat);
+  let best = Infinity, lim = null;
+  for (const w of limWays) {
+    const b = w.bb; if (b && (P.x < b.min.x - tol || P.x > b.max.x + tol || P.y < b.min.y - tol || P.y > b.max.y + tol)) continue;
+    for (let i = 1; i < w.pts.length; i++) { const d = L.LineUtil.pointToSegmentDistance(P, w.pts[i - 1], w.pts[i]); if (d < best) { best = d; lim = w.lim; } }
+  }
+  return best <= tol ? lim : null;
+}
+function showLimit() { const v = camLimit || roadLimit; $('lim').hidden = !v; $('lim').textContent = v || ''; }
 const SNAP_M = 40;
 const pxToM = lat => 40075016 * Math.cos(lat * Math.PI / 180) / (256 * 2 ** 17);
 function snapToRoute(p) {
@@ -294,7 +345,7 @@ function snapToRoute(p) {
     if (d < best) { best = d; bp = c; bi = i; }
   }
   const ll = map.unproject(bp, 17), a = map.unproject(pts[bi - 1], 17), b = map.unproject(pts[bi], 17);
-  return { lat: ll.lat, lng: ll.lng, d: best * pxToM(p.lat), bearing: bearing(a, b) };
+  return { lat: ll.lat, lng: ll.lng, d: best * pxToM(p.lat), bearing: bearing(a, b), seg: bi - 1 };
 }
 function distToRoute(p) {
   if (projCache.line !== routeLine) projCache = { line: routeLine, pts: routeLine.getLatLngs().map(ll => map.project(ll, 17)) };
@@ -308,6 +359,7 @@ function distToRoute(p) {
 }
 function updateNav() {
   if (!route || !me) return;
+  if (limFor !== route && Date.now() - limRetry > 60000) loadRouteLimits();
   const off = me.off ?? distToRoute(me);
   if (off > OFF_ROUTE_M && me.acc < 60 && Date.now() - lastReroute > 15000) { // skip on jumpy Wi-Fi location
     lastReroute = Date.now(); calcRoute(false, true); return;
@@ -372,9 +424,7 @@ async function overpass(key, q) {
   const c = store.get(key);
   if (c && Date.now() - c.t < 864e5) return c.d;
   const body = `[out:json][timeout:60];(${q});out center tags;`;
-  const r = await fetch(OVERPASS, { method: 'POST', body: 'data=' + encodeURIComponent(body), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-  if (!r.ok) throw new Error('Overpass ' + r.status);
-  const d = (await r.json()).elements.map(e => ({ id: e.type + e.id, lat: e.lat ?? e.center.lat, lng: e.lon ?? e.center.lon, tags: e.tags || {} }));
+  const d = (await overpassPost(body)).elements.map(e => ({ id: e.type + e.id, lat: e.lat ?? e.center.lat, lng: e.lon ?? e.center.lon, tags: e.tags || {} }));
   store.set(key, { t: Date.now(), d });
   return d;
 }
@@ -470,7 +520,7 @@ function toastAction(msg, label, fn) {
 }
 const warned = new Set();
 function checkCameras() {
-  if (!camsOn || !me) { $('camw').hidden = $('lim').hidden = true; return; }
+  if (!camsOn || !me) { $('camw').hidden = true; camLimit = null; showLimit(); return; }
   let nearest = null, nd = Infinity;
   for (const c of [...osmCams, ...userCams]) { const d = dist(me, c); if (d < nd) { nd = d; nearest = c; } }
   if (nearest && nd < CAM_WARN_M) {
@@ -481,10 +531,10 @@ function checkCameras() {
       b.onclick = () => removeUserCam(nearest.id); $('camw').appendChild(b);
     }
     const lim = parseInt(nearest.tags?.maxspeed);
-    $('lim').hidden = !lim; $('lim').textContent = lim || '';
+    camLimit = lim || null; showLimit();
     if (!warned.has(nearest.id)) { warned.add(nearest.id); beep(3, 1400); }
   } else {
-    $('camw').hidden = $('lim').hidden = true;
+    $('camw').hidden = true; camLimit = null; showLimit();
     if (nearest && nd > CAM_WARN_M * 2) warned.delete(nearest.id);
   }
 }
@@ -564,10 +614,11 @@ let demo = null;
 function startDemo() {
   if (!route) { toast('ჯერ აირჩიე დანიშნულება'); return; }
   const pts = routeLine.getLatLngs().map(ll => ({ lat: ll.lat, lng: ll.lng }));
-  let seg = 1, along = 0; const SPEED = 14, TICK = 250; // ~50 km/h, 4 updates per second
+  let seg = 1, along = 0, SPEED = 14; const TICK = 250; // speed follows the road's limit, 4 updates per second
   closeSettings();
   if (!navigating) $('startNav').click();
   demo = setInterval(() => {
+    SPEED = (roadLimit || 50) / 3.6;
     let step = SPEED * TICK / 1000;
     while (seg < pts.length) {
       const L1 = dist(pts[seg - 1], pts[seg]);
@@ -615,10 +666,9 @@ async function loadAllPois() { // whole Georgia once, cached 7 days (compact)
   poiLoading = true;
   try {
     const q = `[out:json][timeout:120];(nwr["shop"~"^(mall|department_store|supermarket)$"]["name"](${bb});nwr["brand"]["name"](${bb});nwr["amenity"="fuel"](${bb}););out center tags;`;
-    const r = await fetch(OVERPASS, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-    if (!r.ok) throw new Error('Overpass ' + r.status);
+    const js = await overpassPost(q);
     poiAll = [];
-    for (const e of (await r.json()).elements) {
+    for (const e of js.elements) {
       const lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon, t = e.tags || {};
       const name = t['name:ka'] || t.name || t.brand; if (!name || lat == null) continue;
       const [cat] = poiCat(t);
