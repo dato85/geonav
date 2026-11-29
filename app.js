@@ -1,5 +1,5 @@
 /* GeoNav — free OSM navigation for the Tesla browser.
-   Map data © OpenStreetMap contributors (ODbL). Tiles: openstreetmap.org (dark via CSS filter). Search: Nominatim. Routing: OSRM demo server.
+   Map data © OpenStreetMap contributors (ODbL). Vector map: OpenFreeMap / OpenMapTiles via MapLibre GL. Search: Nominatim. Routing: OSRM demo server.
    Charger data: OpenStreetMap + Open Charge Map (CC BY 4.0, optional free API key). */
 (() => {
 'use strict';
@@ -60,23 +60,111 @@ const BOLT = '<svg viewBox="0 0 24 24" fill="#fff"><path d="M13 2L4 14h7l-1 8 9-
 const CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"><rect x="2" y="7" width="15" height="11" rx="2"/><path d="M17 11l5-3v9l-5-3"/><circle cx="9.5" cy="12.5" r="2.5"/></svg>';
 const CAR = '<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="28" fill="#2f7bff" opacity=".25"/><path d="M30 8 L47 50 L30 41 L13 50Z" fill="#fff" stroke="#2f7bff" stroke-width="4" stroke-linejoin="round"/></svg>';
 
-/* ---------- Map ---------- */
-const last = store.get('lastView', { lat: 41.7151, lng: 44.8271, z: 13 }); // Tbilisi
-const map = L.map('map', { zoomControl: false, zoomSnap: 0.5, rotate: true, bearing: 0, touchRotate: false, rotateControl: false, shiftKeyRotate: false, compassBearing: false }).setView([last.lat, last.lng], last.z);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 19, className: 'dark-tiles', updateWhenZooming: false, updateWhenIdle: true, keepBuffer: 3,
-  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+/* ---------- Map (MapLibre GL + OpenFreeMap vector tiles: free, no key) ---------- */
+const last = store.get('lastView2', { lat: 41.7151, lng: 44.8271, z: 12 }); // Tbilisi
+const map = new maplibregl.Map({
+  container: 'map', center: [last.lng, last.lat], zoom: last.z, maxPitch: 60,
+  style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#1b1f24' } }] },
+  attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, fadeDuration: 150
+});
+window.gnMap = map; // for debugging
+map.touchZoomRotate.disableRotation(); map.touchPitch.disable(); map.keyboard.disableRotation();
 let lvT = 0;
-map.on('moveend', () => { clearTimeout(lvT); lvT = setTimeout(() => { const c = map.getCenter(); store.set('lastView', { lat: c.lat, lng: c.lng, z: Math.round(map.getZoom()) }); }, 2000); });
-const poiCanvas = L.canvas({ padding: 0.3, tolerance: 10 });
-$('zoomIn').onclick = () => map.zoomIn();
-$('zoomOut').onclick = () => map.zoomOut();
+map.on('moveend', () => { clearTimeout(lvT); lvT = setTimeout(() => { const c = map.getCenter(); store.set('lastView2', { lat: c.lat, lng: c.lng, z: Math.round(map.getZoom()) }); }, 2000); });
+let zoomBias = 0; // +/- while navigating
+$('zoomIn').onclick = () => { if (navigating && follow) zoomBias = Math.min(2, zoomBias + 0.5); else map.zoomIn(); };
+$('zoomOut').onclick = () => { if (navigating && follow) zoomBias = Math.max(-3, zoomBias - 0.5); else map.zoomOut(); };
 $('fs').onclick = () => {
   const d = document.documentElement;
   if (!document.fullscreenElement && d.requestFullscreen) d.requestFullscreen().catch(() => toast('სრული ეკრანი აქ არ მუშაობს'));
   else if (document.exitFullscreen) document.exitFullscreen();
 };
+const FC = (features = []) => ({ type: 'FeatureCollection', features });
+const SD = { route: FC(), alts: FC(), altlbl: FC(), chg: FC(), cams: FC() }; // our data, re-added after each style change
+function setSrc(id, fc) { SD[id] = fc; const s = map.getSource(id); if (s) s.setData(fc); }
 
+// Map styles: night = OpenFreeMap "dark", day = "liberty"; patched for Georgian names, crisp buildings, 3D buildings.
+const STYLE_URL = { day: 'https://tiles.openfreemap.org/styles/liberty', night: 'https://tiles.openfreemap.org/styles/dark' };
+const styleCache = {};
+const NAME = ['coalesce', ['get', 'name:ka'], ['get', 'name'], ['get', 'name:latin']];
+const BLD = {
+  day: { fill: '#d9d2c6', line: '#9c9282', ext: '#d4ccbf' },
+  night: { fill: '#2b313b', line: '#56617a', ext: '#3a4252' }
+};
+async function getStyle(mode) {
+  if (!styleCache.liberty) styleCache.liberty = await (await fetch(STYLE_URL.day)).json();
+  if (mode === 'night' && !styleCache.dark) styleCache.dark = await (await fetch(STYLE_URL.night)).json();
+  const src = JSON.parse(JSON.stringify(mode === 'day' ? styleCache.liberty : styleCache.dark));
+  const lib = styleCache.liberty;
+  let layers = src.layers.filter(l => l.id !== 'building-3d');
+  for (const l of layers) {
+    const tf = l.layout && l.layout['text-field'];
+    if (tf && JSON.stringify(tf).includes('name')) l.layout['text-field'] = NAME;
+  }
+  if (mode === 'night') { // dark style has no shop/brand labels: borrow them from liberty, recoloured
+    const pois = lib.layers.filter(l => /^poi_r/.test(l.id)).map(l => {
+      const c = JSON.parse(JSON.stringify(l));
+      if (c.layout && c.layout['text-field']) { c.layout['text-field'] = NAME; c.paint = { ...c.paint, 'text-color': '#d5dbe3', 'text-halo-color': '#111418', 'text-halo-width': 1.5 }; }
+      return c;
+    });
+    const at = layers.findIndex(l => l.type === 'symbol' && /^place_/.test(l.id));
+    layers.splice(at < 0 ? layers.length : at, 0, ...pois);
+  }
+  const b = BLD[mode], bi = layers.findIndex(l => l.id === 'building');
+  const bld = {
+    id: 'building', type: 'fill', source: 'openmaptiles', 'source-layer': 'building', minzoom: 13,
+    paint: { 'fill-color': b.fill, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 13, 0.4, 15, 1] }
+  };
+  const line = {
+    id: 'bld-line', type: 'line', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14.5,
+    paint: { 'line-color': b.line, 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.6, 18, 1.6] }
+  };
+  const ext = {
+    id: 'bld-3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
+    layout: { visibility: view === '3d' ? 'visible' : 'none' },
+    paint: {
+      'fill-extrusion-color': b.ext, 'fill-extrusion-opacity': 0.88,
+      'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6],
+      'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0]
+    }
+  };
+  if (bi >= 0) layers.splice(bi, 1, bld, line);
+  else { const at = layers.findIndex(l => l.type === 'symbol'); layers.splice(at, 0, bld, line); }
+  // 3D buildings go just under the first label layer (our route goes under them, so tall buildings hide it correctly)
+  const fs = layers.findIndex(l => l.type === 'symbol');
+  layers.splice(fs, 0, ext);
+  src.layers = layers;
+  return src;
+}
+let styleMode = null;
+async function loadStyle(mode) {
+  if (styleMode === mode) return;
+  styleMode = mode;
+  try { map.setStyle(await getStyle(mode), { diff: false }); }
+  catch (e) { styleMode = null; toast('რუკა ვერ ჩაიტვირთა: ' + e.message, 5000); setTimeout(applyTheme, 15000); }
+}
+map.on('style.load', addOurLayers);
+function addOurLayers() {
+  if (!map.getLayer('bld-3d')) return; // placeholder style
+  for (const id in SD) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: SD[id] });
+  if (!map.getSource('dim')) map.addSource('dim', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]]] } } });
+  const before = 'bld-3d';
+  map.addLayer({ id: 'dim', type: 'fill', source: 'dim', paint: { 'fill-color': '#000', 'fill-opacity': 0 } }, before);
+  map.addLayer({ id: 'alt-line', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#8a939e', 'line-opacity': 0.85, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 16, 9, 19, 16] } }, before);
+  map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#0a2a66', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 7, 16, 13, 19, 24] } }, before);
+  map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#2f7bff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4.5, 16, 8.5, 19, 16] } }, before);
+  map.addLayer({ id: 'alt-lbl', type: 'symbol', source: 'altlbl',
+    layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 15, 'text-allow-overlap': true },
+    paint: { 'text-color': '#fff', 'text-halo-color': '#33404f', 'text-halo-width': 3 } });
+  map.addLayer({ id: 'chg', type: 'circle', source: 'chg',
+    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 5, 14, 9, 18, 12], 'circle-color': ['get', 'col'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+  map.addLayer({ id: 'cams', type: 'circle', source: 'cams',
+    paint: { 'circle-radius': ['case', ['get', 'user'], 11, 8], 'circle-color': ['case', ['get', 'user'], '#f59e0b', '#ff4d55'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+  applyMapB(); applyPoiVis();
+}
 function dist(a, b) { // metres, haversine
   const R = 6371000, r = Math.PI / 180;
   const dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
@@ -93,51 +181,49 @@ const fmtTime = s => { const h = Math.floor(s / 3600), m = Math.round((s % 3600)
 const fmtClock = s => new Date(Date.now() + s * 1000).toLocaleTimeString('ka-GE', { hour: '2-digit', minute: '2-digit', hour12: false });
 
 
-/* ---------- Smooth movement: glide arrow + map between GPS fixes (≈30 fps) ---------- */
+/* ---------- Smooth movement: glide arrow + map between GPS fixes ---------- */
 const anim = { from: null, to: null, t0: 0, dur: 1000, lastFix: 0, raf: 0, lastFrame: 0, cur: null };
 const lerpAng = (a, b, k) => a + ((((b - a) % 360) + 540) % 360 - 180) * k;
-function navZoom(kmh) { return kmh == null ? 17 : kmh < 35 ? 18 : kmh < 70 ? 17.5 : kmh < 100 ? 17 : 16.5; }
+function navZoom(kmh) { return (kmh == null ? 16.5 : kmh < 35 ? 17.3 : kmh < 70 ? 16.8 : kmh < 100 ? 16.3 : 15.8) + zoomBias; }
+let pitchTarget = 0;
 function glideTo(lat, lng, h, kmh) {
   const now = performance.now();
   anim.dur = Math.min(1300, Math.max(200, now - anim.lastFix || 1000)); anim.lastFix = now;
   anim.from = anim.cur || { lat, lng, h }; anim.to = { lat, lng, h, kmh }; anim.t0 = now;
-  if (!followedOnce && follow) { followedOnce = true; map.setView([lat, lng], navigating ? navZoom(kmh) : Math.max(map.getZoom(), 16), { animate: false }); }
+  if (!followedOnce && follow) {
+    followedOnce = true;
+    map.jumpTo({ center: [lng, lat], zoom: navigating ? navZoom(kmh) : Math.max(map.getZoom(), 15.5), pitch: pitchTarget, bearing: headingUp && navigating ? h : map.getBearing() });
+  }
   if (!anim.raf) anim.raf = requestAnimationFrame(frame);
 }
 function frame(now) {
   anim.raf = 0;
-  if (now - anim.lastFrame < 30) { anim.raf = requestAnimationFrame(frame); return; } // cap ~30 fps for weak hardware
+  if (now - anim.lastFrame < 30) { anim.raf = requestAnimationFrame(frame); return; } // ~30 fps is plenty, saves the car's CPU
   anim.lastFrame = now;
   const k = Math.min(1, (now - anim.t0) / anim.dur), f = anim.from, t = anim.to;
   const c = anim.cur = { lat: f.lat + (t.lat - f.lat) * k, lng: f.lng + (t.lng - f.lng) * k, h: lerpAng(f.h, t.h, k) };
-  meMarker.setLatLng([c.lat, c.lng]);
+  meMarker.setLngLat([c.lng, c.lat]).setRotation(c.h);
+  let more = k < 1;
   if (follow) {
-    if (headingUp && (t.kmh == null || t.kmh > 5) && Math.abs(((-c.h - map.getBearing()) + 540) % 360 - 180) > 0.7) {
-      map.setBearing(-c.h); $('compass').querySelector('svg').style.transform = `rotate(${map.getBearing()}deg)`;
-    }
-    const z = navigating ? navZoom(t.kmh) : map.getZoom();
-    if (Math.abs(z - map.getZoom()) > 0.01) map.setView([c.lat, c.lng], z, { animate: false });
-    else { // small pan: shift the map without resetting the view (cheap, keeps vectors in place)
-      const off = map.latLngToContainerPoint([c.lat, c.lng]).subtract(map.getSize().divideBy(2));
-      if (Math.abs(off.x) + Math.abs(off.y) > 0.5) map.panBy(off, { animate: false });
-    }
+    const o = { center: [c.lng, c.lat] };
+    if (headingUp && (t.kmh == null || t.kmh > 5)) o.bearing = c.h;
+    if (navigating) { const z = map.getZoom(), zt = navZoom(t.kmh); if (Math.abs(zt - z) > 0.01) { o.zoom = z + (zt - z) * 0.15; more = true; } }
+    const p = map.getPitch(); if (Math.abs(pitchTarget - p) > 0.3) { o.pitch = p + (pitchTarget - p) * 0.2; more = true; }
+    map.jumpTo(o);
+    updateCompassIcon();
   }
-  const el = meMarker.getElement()?.querySelector('svg'); if (el) el.style.transform = `rotate(${(c.h + map.getBearing()) % 360}deg)`;
-  if (k < 1) anim.raf = requestAnimationFrame(frame);
+  if (more) anim.raf = requestAnimationFrame(frame);
 }
 
 /* ---------- Heading-up (map turns with direction of travel) ---------- */
 let headingUp = store.get('headingUp', true);
-function setBearing(b) {
-  if (Math.abs(((b - map.getBearing()) + 540) % 360 - 180) < 3) return; // ignore tiny jitter
-  map.setBearing(b);
-  $('compass').querySelector('svg').style.transform = `rotate(${map.getBearing()}deg)`;
-}
+function updateCompassIcon() { $('compass').querySelector('svg').style.transform = `rotate(${-map.getBearing()}deg)`; }
+map.on('rotate', updateCompassIcon);
 function updateCompassBtn() { $('compass').classList.toggle('on', headingUp); $('hdgTg').classList.toggle('on', headingUp); }
 updateCompassBtn();
 $('compass').onclick = $('hdgTg').onclick = () => {
   headingUp = !headingUp; store.set('headingUp', headingUp); updateCompassBtn();
-  if (!headingUp) setBearing(0); else if (follow) setBearing(-heading);
+  if (!headingUp) map.easeTo({ bearing: 0, duration: 400 }); else if (follow) map.easeTo({ bearing: heading, duration: 400 });
   toast(headingUp ? 'რუკა ბრუნავს მოძრაობის მიმართულებით' : 'ჩრდილოეთი ზემოთ');
 };
 
@@ -150,27 +236,34 @@ function onPos(p, sim) {
   if (p.coords.heading != null && !isNaN(p.coords.heading) && (me.speed || 0) > 1) heading = p.coords.heading;
   else if (prev && dist(prev, me) > 4) heading = bearing(prev, me);
   // snap to the blue route line while navigating
-  if (navigating && routeLine) {
+  if (navigating && route) {
     const sn = snapToRoute(me);
     me.off = sn.d;
     if (sn.d < SNAP_M) { me.lat = sn.lat; me.lng = sn.lng; heading = sn.bearing; roadLimit = limitNear(me); }
     else roadLimit = null;
   }
-  if (!meMarker) meMarker = L.marker([me.lat, me.lng], { icon: L.divIcon({ className: 'car', html: CAR, iconSize: [52, 52] }), zIndexOffset: 1000, interactive: false }).addTo(map);
+  if (!meMarker) {
+    const el = document.createElement('div'); el.className = 'car'; el.innerHTML = CAR;
+    meMarker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat([me.lng, me.lat]).addTo(map);
+  }
   const kmh = me.speed != null && me.speed >= 0 ? Math.round(me.speed * 3.6) : null;
   if (kmh != null) { $('spd').hidden = false; $('speed').textContent = kmh; }
   glideTo(me.lat, me.lng, heading, kmh);
   checkCameras();
   if (navigating) updateNav();
 }
-function setFollow(on) { if (on && !follow) followedOnce = false; follow = on; $('locate').classList.toggle('on', on); applyPitch(); }
+function setFollow(on) {
+  if (on && !follow) followedOnce = false;
+  follow = on; $('locate').classList.toggle('on', on);
+  map.setPadding(on && navigating ? { top: Math.round(innerHeight * 0.38), bottom: 0, left: 0, right: 0 } : { top: 0, bottom: 0, left: 0, right: 0 });
+  applyPitch();
+}
 $('locate').onclick = () => {
   setFollow(!follow);
-  if (follow && me) map.setView([me.lat, me.lng], Math.max(map.getZoom(), 16));
+  if (follow && me) { zoomBias = 0; map.easeTo({ center: [me.lng, me.lat], zoom: Math.max(map.getZoom(), 15.5), duration: 500 }); }
   else if (follow) toast('მდებარეობას ვეძებ…');
 };
 map.on('dragstart', () => setFollow(false));
-
 /* ---------- Search (Nominatim, on submit only: max 1 request per second policy) ---------- */
 let destMarker = null;
 $('searchForm').onsubmit = async e => {
@@ -198,19 +291,33 @@ $('searchForm').onsubmit = async e => {
   } catch (err) { ul.innerHTML = '<li>შეცდომა: ' + esc(err.message) + '</li>'; }
 };
 // Tap anywhere on the map: show what is there (shop, building, address) with a "go" button
-let lastRev = 0;
+// Tap anywhere on the map: route choice, charger, camera, shop/brand label, or any building/address, with a "go" button
+let lastRev = 0, popup = null, lpFired = 0;
+function openPop(lngLat, el) {
+  popup && popup.remove();
+  popup = new maplibregl.Popup({ closeButton: true, maxWidth: '330px', offset: 16, focusAfterOpen: false }).setLngLat(lngLat).setDOMContent(el).addTo(map);
+  return popup;
+}
+function closePop() { popup && popup.remove(); popup = null; }
+const hitLayers = () => ['alt-line', 'chg', 'cams', 'poi_r20', 'poi_r7', 'poi_r1', 'poi_transit'].filter(id => map.getLayer(id));
 map.on('click', async e => {
+  if (Date.now() - lpFired < 800) return;
   if (!$('results').hidden && $('results').children.length) { $('results').hidden = true; return; }
-  if (navigating || !$('settings').hidden) return;
+  if (!$('settings').hidden) return;
+  const pt = e.point, box = [[pt.x - 14, pt.y - 14], [pt.x + 14, pt.y + 14]];
+  const hits = map.queryRenderedFeatures(box, { layers: hitLayers() });
+  const pick = id => hits.find(f => f.layer.id === id);
+  let f;
+  if ((f = pick('alt-line'))) { selectRoute(f.properties.k, false); return; }
+  if ((f = pick('chg'))) { chargerPopup(chargers[f.properties.i]); return; }
+  if ((f = pick('cams'))) { camPopup(f.properties); return; }
+  if (navigating) return;
+  f = hits.find(h => /^poi_/.test(h.layer.id));
   const el = document.createElement('div'); el.className = 'tapcard';
   el.innerHTML = '<div class="tc-name">…</div>';
-  const pop = L.popup({ closeButton: true, autoPan: true, maxWidth: 320 }).setLatLng(e.latlng).setContent(el).openOn(map);
-  // nearest labelled place we already have (malls, brands, fuel)
-  let near = null, nd = 1e9;
-  if (poiAll) for (const [lat, lng, name] of poiAll) { const d = dist({ lat, lng }, e.latlng); if (d < nd) { nd = d; near = { lat, lng, name }; } }
-  const pxPerM = 256 * 2 ** map.getZoom() / (40075016 * Math.cos(e.latlng.lat * Math.PI / 180));
-  let name = '', addr = '', at = e.latlng;
-  if (near && nd * pxPerM < 30) { name = near.name; at = L.latLng(near.lat, near.lng); }
+  let name = '', addr = '', at = e.lngLat;
+  if (f) { name = f.properties['name:ka'] || f.properties.name || ''; at = { lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] }; }
+  const pop = openPop(at, el);
   try {
     await new Promise(r => setTimeout(r, Math.max(0, 1100 - (Date.now() - lastRev)))); lastRev = Date.now(); // Nominatim: max 1 request/second
     const q = new URLSearchParams({ lat: at.lat, lon: at.lng, format: 'jsonv2', zoom: 18, addressdetails: 1, 'accept-language': 'ka,en' });
@@ -219,31 +326,42 @@ map.on('click', async e => {
     if (!name) name = r.name || [a.road, a.house_number].filter(Boolean).join(' ') || 'არჩეული წერტილი';
     addr = [a.road && a.road !== name ? a.road + (a.house_number ? ' ' + a.house_number : '') : '', a.suburb || a.city_district, a.city || a.town || a.village].filter(Boolean).join(', ');
   } catch { if (!name) name = 'არჩეული წერტილი'; }
-  if (!map.hasLayer(pop)) return;
+  if (popup !== pop || !pop.isOpen()) return;
   el.innerHTML = `<div class="tc-name"></div><div class="tc-addr"></div><button class="btn on tc-go">წასვლა</button>`;
   el.querySelector('.tc-name').textContent = name;
   el.querySelector('.tc-addr').textContent = addr;
-  el.querySelector('.tc-go').onclick = () => { map.closePopup(); setDestination(at.lat, at.lng, name, addr); };
-  pop.update();
+  el.querySelector('.tc-go').onclick = () => { closePop(); setDestination(at.lat, at.lng, name, addr); };
 });
-map.on('contextmenu', e => setDestination(e.latlng.lat, e.latlng.lng, 'არჩეული წერტილი', `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`));
-
+const longPress = ll => { if (Date.now() - lpFired < 1500) return; lpFired = Date.now(); setDestination(ll.lat, ll.lng, 'არჩეული წერტილი', `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`); };
+map.on('contextmenu', e => longPress(e.lngLat));
+{ // touch long-press (≈0.6 s without moving) sets the destination
+  let t = 0, sx = 0, sy = 0;
+  const cancel = () => clearTimeout(t);
+  map.on('touchstart', e => {
+    cancel(); if (e.originalEvent.touches.length !== 1) return;
+    sx = e.point.x; sy = e.point.y; const ll = e.lngLat;
+    t = setTimeout(() => longPress(ll), 600);
+  });
+  map.on('touchmove', e => { if (Math.abs(e.point.x - sx) + Math.abs(e.point.y - sy) > 10) cancel(); });
+  map.on('touchend', cancel); map.on('touchcancel', cancel); map.on('dragstart', cancel); map.on('zoomstart', cancel);
+}
 /* ---------- Routing (OSRM) ---------- */
-let route = null, routeCasing = null, routeLine = null, dest = null, stepIdx = 0, lastReroute = 0;
+let route = null, dest = null, stepIdx = 0, lastReroute = 0;
 async function setDestination(lat, lng, name, addr = '') {
   dest = { lat, lng, name };
-  destMarker && destMarker.remove();
-  destMarker = L.marker([lat, lng], { icon: L.divIcon({ className: '', html: '<div class="dest"></div>', iconSize: [40, 40] }) }).addTo(map);
+  closePop();
+  if (!destMarker) { const el = document.createElement('div'); el.className = 'dest'; destMarker = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map); }
+  else destMarker.setLngLat([lng, lat]);
   $('dstName').textContent = name; $('dstAddr').textContent = addr;
   $('rDist').textContent = $('rTime').textContent = $('rEta').textContent = '…';
   $('dstBox').hidden = false; $('chgOnRoute').hidden = true;
-  if (!me) { map.setView([lat, lng], 15); toast('ველოდები GPS-ს, მერე გამოჩნდება მარშრუტი', 4000); waitForGps(); return; }
+  if (!me) { map.easeTo({ center: [lng, lat], zoom: 15 }); toast('ველოდები GPS-ს, მერე გამოჩნდება მარშრუტი', 4000); waitForGps(); return; }
   await calcRoute(true);
 }
 function waitForGps() {
   const iv = setInterval(() => { if (!dest) clearInterval(iv); else if (me) { clearInterval(iv); calcRoute(true); } }, 1000);
 }
-let routes = [], altLines = [];
+let routes = [];
 async function calcRoute(fit, reroute) {
   if (!me || !dest) return;
   try {
@@ -258,20 +376,15 @@ async function calcRoute(fit, reroute) {
 }
 function selectRoute(idx, fit) {
   route = routes[idx]; stepIdx = 0; voice.played.clear();
-  altLines.forEach(l => l.remove()); altLines = [];
-  routeCasing && routeCasing.remove(); routeLine && routeLine.remove();
-  // alternatives: grey, tap to choose
-  if (!navigating) routes.forEach((r, k) => {
+  const alts = [], lbls = [];
+  if (!navigating) routes.forEach((r, k) => { // alternatives: grey, tap to choose
     if (k === idx) return;
-    const line = L.polyline(r.geometry.coordinates.map(([x, y]) => [y, x]), { color: '#8a939e', weight: 9, opacity: .8, bubblingMouseEvents: false })
-      .on('click', () => selectRoute(k, false)).addTo(map);
-    const diff = Math.round((r.duration - route.duration) / 60);
-    line.bindTooltip(`${diff > 0 ? '+' : ''}${diff} წთ · ${fmtDist(r.distance)}`, { permanent: true, direction: 'center', className: 'altTip' });
-    altLines.push(line);
+    alts.push({ type: 'Feature', properties: { k }, geometry: r.geometry });
+    const c = r.geometry.coordinates, diff = Math.round((r.duration - route.duration) / 60);
+    lbls.push({ type: 'Feature', properties: { label: `${diff > 0 ? '+' : ''}${diff} წთ · ${fmtDist(r.distance)}` }, geometry: { type: 'Point', coordinates: c[Math.floor(c.length / 2)] } });
   });
-  const coords = route.geometry.coordinates.map(([x, y]) => [y, x]);
-  routeCasing = L.polyline(coords, { color: '#0a2a66', weight: 14, opacity: .95, interactive: false }).addTo(map);
-  routeLine = L.polyline(coords, { color: '#2f7bff', weight: 9, opacity: 1, interactive: false }).addTo(map);
+  setSrc('alts', FC(alts)); setSrc('altlbl', FC(lbls));
+  setSrc('route', FC([{ type: 'Feature', properties: {}, geometry: route.geometry }]));
   if (fit) fitRoute();
   $('rDist').textContent = fmtDist(route.distance);
   $('rTime').textContent = fmtTime(route.duration);
@@ -282,28 +395,32 @@ function selectRoute(idx, fit) {
   countChargersOnRoute();
   if (navigating) updateNav();
 }
+function routeBounds(r = route) {
+  let w = 180, s = 90, e = -180, n = -90;
+  for (const [x, y] of r.geometry.coordinates) { if (x < w) w = x; if (x > e) e = x; if (y < s) s = y; if (y > n) n = y; }
+  return { w, s, e, n };
+}
 function fitRoute() {
-  if (!routeLine) return;
-  setBearing(0); map.setPitch(0);
-  const wide = innerWidth > 640;
-  map.fitBounds(routeLine.getBounds(), { paddingTopLeft: [wide ? 480 : 30, wide ? 40 : 300], paddingBottomRight: [100, wide ? 130 : 160] });
+  if (!route) return;
+  const b = routeBounds(), wide = innerWidth > 640;
+  map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+  map.fitBounds([[b.w, b.s], [b.e, b.n]], { padding: { left: wide ? 480 : 30, top: wide ? 40 : 300, right: 100, bottom: wide ? 130 : 160 }, bearing: 0, pitch: 0, maxZoom: 17, duration: 600 });
 }
 function clearAll() {
   stopNav();
-  route = dest = null;
-  [routeLine, routeCasing, destMarker].forEach(l => l && l.remove());
-  routeLine = routeCasing = destMarker = null;
-  altLines.forEach(l => l.remove()); altLines = []; routes = [];
+  route = dest = null; routes = [];
+  setSrc('route', FC()); setSrc('alts', FC()); setSrc('altlbl', FC());
+  destMarker && destMarker.remove(); destMarker = null;
   $('dstBox').hidden = true; $('q').value = '';
 }
 $('clearRoute').onclick = clearAll;
 $('startNav').onclick = () => {
   if (!route) { toast('ჯერ მარშრუტი არ არის'); return; }
-  navigating = true; document.body.classList.add('nav'); loadRouteLimits(); drawChargers(); drawCams(); lastLayerRedraw = Date.now();
-  altLines.forEach(l => l.remove()); altLines = []; $('alts').hidden = true;
+  navigating = true; zoomBias = 0; document.body.classList.add('nav'); loadRouteLimits(); drawChargers(); drawCams(); lastLayerRedraw = Date.now();
+  setSrc('alts', FC()); setSrc('altlbl', FC()); $('alts').hidden = true; closePop();
   $('man').hidden = $('eta').hidden = false;
-  setFollow(true); unlockAudio();
-  if (me) map.setView([me.lat, me.lng], 17);
+  follow = false; setFollow(true); unlockAudio();
+  if (me) glideTo(me.lat, me.lng, heading, null);
   updateNav();
 };
 let lastLayerRedraw = 0;
@@ -311,12 +428,11 @@ function stopNav() {
   stopDemo();
   const was = navigating;
   navigating = false;
-  if (was) { drawChargers(); drawCams(); } document.body.classList.remove('nav');
+  if (was) { drawChargers(); drawCams(); setFollow(follow); } document.body.classList.remove('nav');
   $('man').hidden = $('eta').hidden = $('street').hidden = true;
 }
-$('endNav').onclick = () => { stopNav(); fitRoute(); };
+$('endNav').onclick = () => { stopNav(); setFollow(false); fitRoute(); };
 $('overview').onclick = () => { setFollow(false); fitRoute(); };
-
 /* ---------- Turn-by-turn ---------- */
 const MOD_KA = { left: 'მარცხნივ', right: 'მარჯვნივ', 'slight left': 'ოდნავ მარცხნივ', 'slight right': 'ოდნავ მარჯვნივ', 'sharp left': 'მკვეთრად მარცხნივ', 'sharp right': 'მკვეთრად მარჯვნივ', straight: 'პირდაპირ', uturn: 'შემობრუნება' };
 function stepLabel(s) {
@@ -325,7 +441,7 @@ function stepLabel(s) {
   if (t === 'roundabout' || t === 'rotary') return `წრეზე, ${s.maneuver.exit || ''} გასასვლელი` + (s.name ? ` · ${s.name}` : '');
   return s.name || MOD_KA[m] || 'გააგრძელეთ';
 }
-let projCache = { line: null, pts: [] };
+let projCache = { r: null, pts: [] };
 // Speed limit of the road you're on: OSM maxspeed of the roads along the route (fetched once per route)
 // Georgian defaults when the tag is a zone: town 60, outside towns 90, motorway 110, living street 20.
 let roadLimit = null, camLimit = null, limWays = [], limFor = null;
@@ -339,6 +455,16 @@ function parseMax(t) {
   if (t.highway === 'living_street') return 20;
   return null; // not tagged: better to show nothing than a guess
 }
+// Web Mercator in "pixels at zoom 17" (same numbers Leaflet used), for fast distance maths
+const WS = 256 * 2 ** 17;
+function proj(lat, lng) { const s = Math.sin(lat * Math.PI / 180); return { x: (lng + 180) / 360 * WS, y: (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * WS }; }
+function unproj(p) { const n = Math.PI - 2 * Math.PI * p.y / WS; return { lat: 180 / Math.PI * Math.atan(Math.sinh(n)), lng: p.x / WS * 360 - 180 }; }
+function closestOnSeg(P, A, B) {
+  const dx = B.x - A.x, dy = B.y - A.y, L2 = dx * dx + dy * dy;
+  const t = L2 ? Math.max(0, Math.min(1, ((P.x - A.x) * dx + (P.y - A.y) * dy) / L2)) : 0;
+  return { x: A.x + t * dx, y: A.y + t * dy };
+}
+const pdist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 async function loadRouteLimits() {
   const r = route; if (!r || limFor === r) return; limFor = r; limWays = [];
   const c = r.geometry.coordinates, step = Math.max(1, Math.ceil(c.length / 250));
@@ -347,45 +473,45 @@ async function loadRouteLimits() {
     const js = await overpassPost(`[out:json][timeout:60];way(around:15,${pts})["highway"]["highway"!~"footway|path|cycleway|steps|pedestrian|track"];out tags geom;`);
     if (limFor !== r) return;
     limWays = js.elements.filter(w => w.geometry).map(w => {
-      const g = w.geometry.map(p => map.project([p.lat, p.lon], 17));
-      return { lim: parseMax(w.tags || {}), pts: g, bb: L.bounds(g).pad ? L.bounds(g) : null };
+      const g = w.geometry.map(p => proj(p.lat, p.lon));
+      const bb = { x0: Math.min(...g.map(q => q.x)), x1: Math.max(...g.map(q => q.x)), y0: Math.min(...g.map(q => q.y)), y1: Math.max(...g.map(q => q.y)) };
+      return { lim: parseMax(w.tags || {}), pts: g, bb };
     });
   } catch (e) { limFor = null; limRetry = Date.now(); }
 }
 let limRetry = 0;
 function limitNear(p) {
   if (!limWays.length) return null;
-  const P = map.project([p.lat, p.lng], 17), tol = 25 / pxToM(p.lat);
+  const P = proj(p.lat, p.lng), tol = 25 / pxToM(p.lat);
   let best = Infinity, lim = null;
   for (const w of limWays) {
-    const b = w.bb; if (b && (P.x < b.min.x - tol || P.x > b.max.x + tol || P.y < b.min.y - tol || P.y > b.max.y + tol)) continue;
-    for (let i = 1; i < w.pts.length; i++) { const d = L.LineUtil.pointToSegmentDistance(P, w.pts[i - 1], w.pts[i]); if (d < best) { best = d; lim = w.lim; } }
+    const b = w.bb; if (P.x < b.x0 - tol || P.x > b.x1 + tol || P.y < b.y0 - tol || P.y > b.y1 + tol) continue;
+    for (let i = 1; i < w.pts.length; i++) { const d = pdist(P, closestOnSeg(P, w.pts[i - 1], w.pts[i])); if (d < best) { best = d; lim = w.lim; } }
   }
   return best <= tol ? lim : null;
 }
 function showLimit() { const v = camLimit || roadLimit; $('lim').hidden = !v; $('lim').textContent = v || ''; }
 const SNAP_M = 40;
-const pxToM = lat => 40075016 * Math.cos(lat * Math.PI / 180) / (256 * 2 ** 17);
+const pxToM = lat => 40075016 * Math.cos(lat * Math.PI / 180) / WS;
+function routePts() {
+  if (projCache.r !== route) projCache = { r: route, pts: route.geometry.coordinates.map(([x, y]) => proj(y, x)) };
+  return projCache.pts;
+}
 function snapToRoute(p) {
-  if (projCache.line !== routeLine) projCache = { line: routeLine, pts: routeLine.getLatLngs().map(ll => map.project(ll, 17)) };
-  const pts = projCache.pts, P = map.project([p.lat, p.lng], 17);
-  let best = Infinity, bp = null, bi = 1;
+  const pts = routePts(), P = proj(p.lat, p.lng);
+  let best = Infinity, bp = pts[0], bi = 1;
   for (let i = 1; i < pts.length; i++) {
-    const c = L.LineUtil.closestPointOnSegment(P, pts[i - 1], pts[i]), d = P.distanceTo(c);
+    const c = closestOnSeg(P, pts[i - 1], pts[i]), d = pdist(P, c);
     if (d < best) { best = d; bp = c; bi = i; }
   }
-  const ll = map.unproject(bp, 17), a = map.unproject(pts[bi - 1], 17), b = map.unproject(pts[bi], 17);
+  const ll = unproj(bp), a = unproj(pts[bi - 1]), b = unproj(pts[Math.min(bi, pts.length - 1)]);
   return { lat: ll.lat, lng: ll.lng, d: best * pxToM(p.lat), bearing: bearing(a, b), seg: bi - 1 };
 }
 function distToRoute(p) {
-  if (projCache.line !== routeLine) projCache = { line: routeLine, pts: routeLine.getLatLngs().map(ll => map.project(ll, 17)) };
-  let best = Infinity; const pts = projCache.pts;
-  const P = map.project([p.lat, p.lng], 17);
-  for (let i = 1; i < pts.length; i++) {
-    const d = L.LineUtil.pointToSegmentDistance(P, pts[i - 1], pts[i]);
-    if (d < best) best = d;
-  }
-  return best * 40075016 * Math.cos(p.lat * Math.PI / 180) / (256 * 2 ** 17);
+  const pts = routePts(), P = proj(p.lat, p.lng);
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) { const d = pdist(P, closestOnSeg(P, pts[i - 1], pts[i])); if (d < best) best = d; }
+  return best * pxToM(p.lat);
 }
 function updateNav() {
   if (!route || !me) return;
@@ -462,7 +588,7 @@ async function overpass(key, q) {
 const bb = GE_BBOX.join(',');
 
 /* ---------- Chargers: locations from OSM + Open Charge Map ---------- */
-let chargers = null, chargerLayer = null, chargersOn = store.get('chargersOn', true);
+let chargers = null, chargersOn = store.get('chargersOn', true);
 async function loadChargers() {
   if (chargers) return chargers;
   const out = [];
@@ -487,43 +613,51 @@ async function loadChargers() {
   } catch (e) { toast('Open Charge Map ვერ ჩაიტვირთა'); }
   return chargers = out;
 }
+const ptF = (p, props) => ({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } });
 async function drawChargers() {
-  chargerLayer && chargerLayer.remove(); chargerLayer = null;
   $('toggleChargers').classList.toggle('on', chargersOn);
-  if (!chargersOn) return;
+  if (!chargersOn) { setSrc('chg', FC()); return; }
   const pts = await loadChargers();
   if (!chargersOn) return;
   const near = q => !navigating || !me || dist(me, q) < 6000;
-  chargerLayer = L.layerGroup(pts.filter(near).map(p => L.circleMarker([p.lat, p.lng], { renderer: poiCanvas, bubblingMouseEvents: false, radius: 9, weight: 3, color: '#fff', fillColor: p.src === 'ocm' ? '#0f7a8a' : '#1f9d55', fillOpacity: 1 })
-    .bindPopup(`<b>${esc(p.name)}</b>${p.op && p.op !== p.name ? '<br>' + esc(p.op) : ''}${p.plugs ? '<br>🔌 ' + esc(p.plugs) : ''}<br><small style="color:#9aa3ae">${p.src === 'ocm' ? 'Open Charge Map (CC BY 4.0)' : 'OpenStreetMap'}</small><button class="btn on" data-go="${p.lat},${p.lng}" data-name="${esc(p.name)}">წასვლა</button>`))).addTo(map);
+  setSrc('chg', FC(pts.map((p, i) => near(p) ? ptF(p, { i, col: p.src === 'ocm' ? '#0f7a8a' : '#1f9d55' }) : null).filter(Boolean)));
+}
+function chargerPopup(p) {
+  if (!p) return;
+  const el = document.createElement('div');
+  el.innerHTML = `<b>${esc(p.name)}</b>${p.op && p.op !== p.name ? '<br>' + esc(p.op) : ''}${p.plugs ? '<br>🔌 ' + esc(p.plugs) : ''}<br><small style="color:#9aa3ae">${p.src === 'ocm' ? 'Open Charge Map (CC BY 4.0)' : 'OpenStreetMap'}</small><button class="btn on">წასვლა</button>`;
+  el.querySelector('button').onclick = () => { closePop(); setDestination(p.lat, p.lng, p.name || 'დამტენი', 'დამტენი'); };
+  openPop([p.lng, p.lat], el);
 }
 $('toggleChargers').onclick = () => { chargersOn = !chargersOn; store.set('chargersOn', chargersOn); drawChargers(); };
 async function countChargersOnRoute() {
-  if (!routeLine) return;
-  const pts = await loadChargers(), b = routeLine.getBounds().pad(0.05);
-  const n = pts.filter(p => b.contains([p.lat, p.lng]) && distToRoute(p) < CHG_NEAR_ROUTE_M).length;
+  if (!route) return;
+  const r = route, pts = await loadChargers(), b = routeBounds(r), m = 0.01;
+  if (r !== route) return;
+  const n = pts.filter(p => p.lat > b.s - m && p.lat < b.n + m && p.lng > b.w - m && p.lng < b.e + m && distToRoute(p) < CHG_NEAR_ROUTE_M).length;
   $('chgOnRoute').hidden = !n;
   $('chgOnRoute').innerHTML = `<i>⚡</i>${n} დამტენი მარშრუტთან`;
 }
-map.on('popupopen', e => {
-  const el = e.popup.getElement();
-  const go = el.querySelector('[data-go]');
-  if (go) go.onclick = () => { const [a, b] = go.dataset.go.split(',').map(Number); map.closePopup(); setDestination(a, b, go.dataset.name || 'დამტენი', 'დამტენი'); };
-  const del = el.querySelector('[data-delcam]');
-  if (del) del.onclick = () => { userCams = userCams.filter(c => c.id !== del.dataset.delcam); store.set('userCams', userCams); map.closePopup(); drawCams(); };
-});
 
 /* ---------- Speed cameras ---------- */
-let osmCams = [], userCams = store.get('userCams', []), camLayer = null, camsOn = store.get('camsOn', true);
+let osmCams = [], userCams = store.get('userCams', []), camsOn = store.get('camsOn', true);
 function drawCams() {
-  camLayer && camLayer.remove(); camLayer = null;
   $('myCamsInfo').textContent = 'ჩემი კამერები: ' + userCams.length;
   $('toggleCams').classList.toggle('on', camsOn);
-  if (!camsOn) return;
-  camLayer = L.layerGroup([
-    ...osmCams.filter(c => !navigating || !me || dist(me, c) < 6000).map(c => L.circleMarker([c.lat, c.lng], { renderer: poiCanvas, bubblingMouseEvents: false, radius: 8, weight: 3, color: '#fff', fillColor: '#ff4d55', fillOpacity: 1 }).bindPopup(`სიჩქარის კამერა${c.tags.maxspeed ? '<br>ლიმიტი: ' + esc(c.tags.maxspeed) : ''}<br><small style="color:#9aa3ae">OpenStreetMap</small>`)),
-    ...userCams.map(c => L.marker([c.lat, c.lng], { zIndexOffset: 2000, icon: L.divIcon({ className: '', html: `<div class="cam user">${CAM}</div>`, iconSize: [30, 30] }) }).bindPopup(`ჩემი დამატებული კამერა<button class="btn end" data-delcam="${esc(c.id)}">წაშლა</button>`))
-  ]).addTo(map);
+  if (!camsOn) { setSrc('cams', FC()); return; }
+  setSrc('cams', FC([
+    ...osmCams.filter(c => !navigating || !me || dist(me, c) < 6000).map(c => ptF(c, { user: false, id: c.id, max: c.tags.maxspeed || '' })),
+    ...userCams.map(c => ptF(c, { user: true, id: c.id }))
+  ]));
+}
+function camPopup(pr) {
+  const el = document.createElement('div');
+  const c = (pr.user ? userCams : osmCams).find(x => x.id === pr.id); if (!c) return;
+  if (pr.user) {
+    el.innerHTML = 'ჩემი დამატებული კამერა<button class="btn end">წაშლა</button>';
+    el.querySelector('button').onclick = () => { closePop(); removeUserCam(c.id); };
+  } else el.innerHTML = `სიჩქარის კამერა${pr.max ? '<br>ლიმიტი: ' + esc(pr.max) : ''}<br><small style="color:#9aa3ae">OpenStreetMap</small>`;
+  openPop([c.lng, c.lat], el);
 }
 async function loadCams() {
   try { osmCams = await overpass('osm_cams', `node["highway"="speed_camera"](${bb});`); }
@@ -574,19 +708,22 @@ function checkCameras() {
 
 /* ---------- 2D / 3D ---------- */
 let view = store.get('view', '2d');
-function applyPitch() { map.setPitch(view === '3d' && follow ? 50 : 0); }
+function applyPitch() {
+  pitchTarget = view === '3d' && follow ? 55 : 0;
+  if (map.getLayer('bld-3d')) map.setLayoutProperty('bld-3d', 'visibility', view === '3d' ? 'visible' : 'none');
+  if (!anim.raf && Math.abs(map.getPitch() - pitchTarget) > 0.5) map.easeTo({ pitch: pitchTarget, duration: 500 });
+}
 function setView3d(v) {
   view = v; store.set('view', v);
   $('view3d').textContent = v === '3d' ? '2D' : '3D';
   $('view3d').title = v === '3d' ? 'ბრტყელი ხედი' : '3D ხედი';
   document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  if (v === '3d' && !follow && me) { setFollow(true); map.setView([me.lat, me.lng], Math.max(map.getZoom(), 16)); }
+  if (v === '3d' && !follow && me) { setFollow(true); map.easeTo({ center: [me.lng, me.lat], zoom: Math.max(map.getZoom(), 16), pitch: 55 }); }
   applyPitch();
 }
 $('view3d').onclick = () => setView3d(view === '3d' ? '2d' : '3d');
 document.querySelectorAll('#viewSeg button').forEach(b => b.onclick = () => setView3d(b.dataset.v));
 setView3d(view);
-
 /* ---------- Day / night ---------- */
 function sunTimes(lat, lng, date = new Date()) { // sunrise equation (≈1 min accuracy)
   const r = Math.PI / 180, JD = date / 864e5 + 2440587.5;
@@ -611,19 +748,19 @@ function applyTheme() {
   document.body.classList.toggle('day', mode === 'day');
   document.body.classList.toggle('night', mode !== 'day');
   document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === theme));
-  curMode = mode; applyMapB();
+  curMode = mode; applyMapB(); loadStyle(mode);
 }
-let curMode = 'night';
-const MAPB_DEF = { day: 72, night: 85 };
-function applyMapB() {
-  const v = store.get('mapB_' + curMode, MAPB_DEF[curMode]);
-  document.body.style.setProperty('--mapb', v / 100);
+let curMode = null;
+const MAPB_DEF = { day: 86, night: 100 };
+function applyMapB() { // darkens (or lightens) only the base map, not the route or markers
+  const mode = curMode || 'night', v = store.get('mapB2_' + mode, MAPB_DEF[mode]);
   $('mapB').value = v; $('mapBv').textContent = v + '%';
+  if (!map.getLayer('dim')) return;
+  map.setPaintProperty('dim', 'fill-color', v < 100 ? '#000' : '#fff');
+  map.setPaintProperty('dim', 'fill-opacity', Math.min(0.6, Math.abs(100 - v) / 100));
 }
-$('mapB').oninput = () => { store.set('mapB_' + curMode, +$('mapB').value); applyMapB(); };
-document.querySelectorAll('#themeSeg button').forEach(b => b.onclick = () => { theme = b.dataset.v; store.set('theme', theme); applyTheme(); });
+$('mapB').oninput = () => { store.set('mapB2_' + (curMode || 'night'), +$('mapB').value); applyMapB(); };
 applyTheme(); setInterval(applyTheme, 5 * 60 * 1000);
-
 /* ---------- Settings panel ---------- */
 function openSettings() { $('settings').hidden = $('setBg').hidden = false; $('ocmKey').value = store.get('ocmKey', '') || ''; }
 function closeSettings() { $('settings').hidden = $('setBg').hidden = true; }
@@ -645,7 +782,7 @@ $('clearCams').onclick = () => {
 let demo = null;
 function startDemo() {
   if (!route) { toast('ჯერ აირჩიე დანიშნულება'); return; }
-  const pts = routeLine.getLatLngs().map(ll => ({ lat: ll.lat, lng: ll.lng }));
+  const pts = route.geometry.coordinates.map(([x, y]) => ({ lat: y, lng: x }));
   let seg = 1, along = 0, SPEED = 14; const TICK = 1000; // speed follows the road's limit; 1 fix per second like real GPS, glide fills in
   closeSettings();
   if (!navigating) $('startNav').click();
@@ -671,73 +808,14 @@ function stopDemo() {
 }
 $('demoBtn').onclick = () => demo ? stopDemo() : startDemo();
 
-/* ---------- Places & brands (malls, McDonald's, fuel...) from OSM, visible area only ---------- */
-const POI_MINZ = 15;
-let poisOn = store.get('poisOn', true), poiLayer = L.layerGroup().addTo(map), poiTimer = null;
-const POI_GLYPH = {
-  mall: '<path d="M6 8h12l-1 12H7z"/><path d="M9 8a3 3 0 0 1 6 0"/>',
-  food: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M16 3c-2 1-3 4-3 7h3v11"/>',
-  fuel: '<path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M4 21h12M7 9h6M15 8l3 3v7a1.5 1.5 0 0 0 3 0V9l-3-3"/>',
-  market: '<path d="M3 4h3l2 11h10l2-8H7"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>',
-  bank: '<path d="M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 20h18"/>',
-  brand: '<circle cx="12" cy="12" r="4"/>'
-};
-function poiCat(t) {
-  if (t.shop === 'mall' || t.shop === 'department_store') return ['mall', '#9b5de5'];
-  if (t.amenity === 'fuel') return ['fuel', '#f59e0b'];
-  if (/^(fast_food|restaurant|cafe)$/.test(t.amenity || '')) return ['food', '#ef4444'];
-  if (/^(supermarket|convenience)$/.test(t.shop || '')) return ['market', '#16a34a'];
-  if (t.amenity === 'bank') return ['bank', '#0ea5e9'];
-  return ['brand', '#3b82f6'];
+/* ---------- Shops, brands, fuel (labels come with the map; this only shows/hides them) ---------- */
+let poisOn = store.get('poisOn', true);
+function applyPoiVis() {
+  const st = map.getStyle(); if (!st || !st.layers) return;
+  for (const l of st.layers) if (/^poi_/.test(l.id)) map.setLayoutProperty(l.id, 'visibility', poisOn ? 'visible' : 'none');
 }
-let poiAll = null, poiLoading = false;
-async function loadAllPois() { // whole Georgia once, cached 7 days (compact)
-  if (poiAll || poiLoading) return;
-  const c = store.get('poi_all');
-  if (c && Date.now() - c.t < 7 * 864e5) { poiAll = c.d; return; }
-  poiLoading = true;
-  try {
-    const q = `[out:json][timeout:120];(nwr["shop"~"^(mall|department_store|supermarket)$"]["name"](${bb});nwr["brand"]["name"](${bb});nwr["amenity"="fuel"](${bb}););out center tags;`;
-    const js = await overpassPost(q);
-    poiAll = [];
-    for (const e of js.elements) {
-      const lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon, t = e.tags || {};
-      const name = t['name:ka'] || t.name || t.brand; if (!name || lat == null) continue;
-      const [cat] = poiCat(t);
-      poiAll.push([+lat.toFixed(5), +lng.toFixed(5), name, cat]);
-    }
-    store.set('poi_all', { t: Date.now(), d: poiAll });
-  } catch (e) { setTimeout(() => { poiLoading = false; refreshPois(); }, 60000); return; }
-  poiLoading = false;
-}
-const CAT_COL = { mall: '#9b5de5', fuel: '#f59e0b', food: '#ef4444', market: '#16a34a', bank: '#0ea5e9', brand: '#3b82f6' };
-async function refreshPois() {
-  poiLayer.clearLayers();
-  if (!poisOn || map.getZoom() < POI_MINZ) return;
-  if (!poiAll) { await loadAllPois(); if (!poiAll) return; poiLayer.clearLayers(); if (!poisOn || map.getZoom() < POI_MINZ) return; }
-  const b2 = map.getBounds().pad(0.1), shown = [];
-  for (const [lat, lng, name, cat] of poiAll) {
-    if (!b2.contains([lat, lng])) continue;
-    const p = { lat, lng, name, cat, big: cat === 'mall' };
-    if (shown.some(q => q.name === name && dist(q, p) < 150)) continue;
-    shown.push(p); if (shown.length >= (navigating ? 40 : 120)) break;
-  }
-  for (const p of shown) {
-    L.marker([p.lat, p.lng], { interactive: false, keyboard: false, zIndexOffset: p.big ? 500 : 0,
-      icon: L.divIcon({ className: '', iconSize: null, iconAnchor: [14, 14],
-        html: `<div class="poi${p.big ? ' big' : ''}"><i style="background:${CAT_COL[p.cat]}"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${POI_GLYPH[p.cat]}</svg></i><span>${esc(p.name)}</span></div>` }) }).addTo(poiLayer);
-  }
-}
-let poiLast = 0;
-map.on('moveend zoomend', () => {
-  if (navigating) { if (Date.now() - poiLast > 5000) { poiLast = Date.now(); refreshPois(); } return; } // throttle while driving
-  clearTimeout(poiTimer); poiTimer = setTimeout(refreshPois, 700);
-});
 $('poiTg').classList.toggle('on', poisOn);
-setTimeout(loadAllPois, 4000); // fetch in background after chargers/cameras
-$('poiTg').onclick = () => { poisOn = !poisOn; store.set('poisOn', poisOn); $('poiTg').classList.toggle('on', poisOn); refreshPois(); };
-refreshPois();
-
+$('poiTg').onclick = () => { poisOn = !poisOn; store.set('poisOn', poisOn); $('poiTg').classList.toggle('on', poisOn); applyPoiVis(); };
 /* ---------- Saved places: Home / Work ---------- */
 const PL = { home: { btn: 'plHome', info: 'homeInfo', name: 'სახლი' }, work: { btn: 'plWork', info: 'workInfo', name: 'სამსახური' } };
 function drawPlaces() {
