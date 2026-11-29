@@ -621,8 +621,7 @@ async function refreshPois() {
 map.on('moveend zoomend', () => { clearTimeout(poiTimer); poiTimer = setTimeout(refreshPois, 700); });
 $('poiTg').classList.toggle('on', poisOn);
 setTimeout(loadAllPois, 4000); // fetch in background after chargers/cameras
-$('poiTg').onclick = () => { poisOn = !poisOn; store.set('poisOn', poisOn); $('poiTg').classList.toggle('on', poisOn);
-setTimeout(loadAllPois, 4000); // fetch in background after chargers/cameras refreshPois(); };
+$('poiTg').onclick = () => { poisOn = !poisOn; store.set('poisOn', poisOn); $('poiTg').classList.toggle('on', poisOn); refreshPois(); };
 refreshPois();
 
 /* ---------- Saved places: Home / Work ---------- */
