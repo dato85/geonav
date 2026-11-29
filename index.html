@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <div id="map"></div>
@@ -55,6 +55,7 @@
   <div class="sgroup">
     <div class="srow"><span>რეჟიმი</span><div class="seg" id="themeSeg"><button data-v="auto">ავტო</button><button data-v="day">დღე</button><button data-v="night">ღამე</button></div></div>
     <div class="shint" id="sunInfo"></div>
+    <div class="srow col"><span>რუკის სიკაშკაშე <b id="mapBv"></b></span><input id="mapB" type="range" min="40" max="110" step="2"></div>
     <div class="srow"><span>ხედი</span><div class="seg" id="viewSeg"><button data-v="2d">2D</button><button data-v="3d">3D</button></div></div>
     <div class="srow"><span>რუკა ბრუნავს მოძრაობით</span><button class="tg" id="hdgTg"></button></div>
   </div>
@@ -94,6 +95,6 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="vendor/leaflet-rotate-0.6.2.js"></script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

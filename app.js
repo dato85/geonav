@@ -450,7 +450,16 @@ function applyTheme() {
   document.body.classList.toggle('day', mode === 'day');
   document.body.classList.toggle('night', mode !== 'day');
   document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === theme));
+  curMode = mode; applyMapB();
 }
+let curMode = 'night';
+const MAPB_DEF = { day: 72, night: 85 };
+function applyMapB() {
+  const v = store.get('mapB_' + curMode, MAPB_DEF[curMode]);
+  document.body.style.setProperty('--mapb', v / 100);
+  $('mapB').value = v; $('mapBv').textContent = v + '%';
+}
+$('mapB').oninput = () => { store.set('mapB_' + curMode, +$('mapB').value); applyMapB(); };
 document.querySelectorAll('#themeSeg button').forEach(b => b.onclick = () => { theme = b.dataset.v; store.set('theme', theme); applyTheme(); });
 applyTheme(); setInterval(applyTheme, 5 * 60 * 1000);
 
