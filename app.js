@@ -86,9 +86,9 @@ function setBearing(b) {
   map.setBearing(b);
   $('compass').querySelector('svg').style.transform = `rotate(${map.getBearing()}deg)`;
 }
-function updateCompassBtn() { $('compass').classList.toggle('on', headingUp); }
+function updateCompassBtn() { $('compass').classList.toggle('on', headingUp); $('hdgTg').classList.toggle('on', headingUp); }
 updateCompassBtn();
-$('compass').onclick = () => {
+$('compass').onclick = $('hdgTg').onclick = () => {
   headingUp = !headingUp; store.set('headingUp', headingUp); updateCompassBtn();
   if (!headingUp) setBearing(0); else if (follow) setBearing(-heading);
   toast(headingUp ? 'რუკა ბრუნავს მოძრაობის მიმართულებით' : 'ჩრდილოეთი ზემოთ');
@@ -111,7 +111,7 @@ function onPos(p) {
   checkCameras();
   if (navigating) updateNav();
 }
-function setFollow(on) { follow = on; $('locate').classList.toggle('on', on); }
+function setFollow(on) { follow = on; $('locate').classList.toggle('on', on); applyPitch(); }
 $('locate').onclick = () => {
   setFollow(!follow);
   if (follow && me) map.setView([me.lat, me.lng], Math.max(map.getZoom(), 16));
@@ -184,7 +184,7 @@ async function calcRoute(fit) {
 }
 function fitRoute() {
   if (!routeLine) return;
-  setBearing(0);
+  setBearing(0); map.setPitch(0);
   const wide = innerWidth > 640;
   map.fitBounds(routeLine.getBounds(), { paddingTopLeft: [wide ? 480 : 30, wide ? 40 : 300], paddingBottomRight: [100, wide ? 130 : 160] });
 }
@@ -262,7 +262,10 @@ function updateNav() {
 /* ---------- Audio: beeps now; user-recorded Georgian clips go here later ---------- */
 let actx = null, muted = store.get('muted', false);
 $('mute').classList.toggle('off', muted);
-$('mute').onclick = () => { muted = !muted; store.set('muted', muted); $('mute').classList.toggle('off', muted); };
+function setMuted(v) { muted = v; store.set('muted', muted); $('mute').classList.toggle('off', muted); $('soundTg').classList.toggle('on', !muted); }
+setMuted(muted);
+$('mute').onclick = () => setMuted(!muted);
+$('soundTg').onclick = () => setMuted(!muted);
 function unlockAudio() { if (!actx) try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch {} if (actx && actx.state === 'suspended') actx.resume(); }
 document.addEventListener('pointerdown', unlockAudio, { once: true });
 function beep(times = 2, freq = 1200) {
@@ -353,6 +356,7 @@ map.on('popupopen', e => {
 let osmCams = [], userCams = store.get('userCams', []), camLayer = null, camsOn = store.get('camsOn', true);
 function drawCams() {
   camLayer && camLayer.remove(); camLayer = null;
+  $('myCamsInfo').textContent = 'ჩემი კამერები: ' + userCams.length;
   $('toggleCams').classList.toggle('on', camsOn);
   if (!camsOn) return;
   camLayer = L.layerGroup([
@@ -371,6 +375,7 @@ function removeUserCam(id) {
   toast('კამერა წაიშალა');
 }
 $('addCam').onclick = () => {
+  closeSettings();
   const p = me || map.getCenter();
   const near = userCams.find(c => dist(p, c) < 50);
   if (near) { removeUserCam(near.id); return; }
@@ -404,6 +409,67 @@ function checkCameras() {
     if (nearest && nd > CAM_WARN_M * 2) warned.delete(nearest.id);
   }
 }
+
+
+/* ---------- 2D / 3D ---------- */
+let view = store.get('view', '2d');
+function applyPitch() { map.setPitch(view === '3d' && follow ? 50 : 0); }
+function setView3d(v) {
+  view = v; store.set('view', v);
+  $('view3d').textContent = v === '3d' ? '2D' : '3D';
+  $('view3d').title = v === '3d' ? 'ბრტყელი ხედი' : '3D ხედი';
+  document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  if (v === '3d' && !follow && me) { setFollow(true); map.setView([me.lat, me.lng], Math.max(map.getZoom(), 16)); }
+  applyPitch();
+}
+$('view3d').onclick = () => setView3d(view === '3d' ? '2d' : '3d');
+document.querySelectorAll('#viewSeg button').forEach(b => b.onclick = () => setView3d(b.dataset.v));
+setView3d(view);
+
+/* ---------- Day / night ---------- */
+function sunTimes(lat, lng, date = new Date()) { // sunrise equation (≈1 min accuracy)
+  const r = Math.PI / 180, JD = date / 864e5 + 2440587.5;
+  const n = Math.ceil(JD - 2451545 + 0.0008), Js = n - lng / 360;
+  const M = (357.5291 + 0.98560028 * Js) % 360;
+  const C = 1.9148 * Math.sin(M * r) + 0.02 * Math.sin(2 * M * r) + 0.0003 * Math.sin(3 * M * r);
+  const lam = (M + C + 282.9372) % 360;
+  const Jt = 2451545 + Js + 0.0053 * Math.sin(M * r) - 0.0069 * Math.sin(2 * lam * r);
+  const dec = Math.asin(Math.sin(lam * r) * Math.sin(23.44 * r));
+  const cw = (Math.sin(-0.833 * r) - Math.sin(lat * r) * Math.sin(dec)) / (Math.cos(lat * r) * Math.cos(dec));
+  if (cw < -1 || cw > 1) return null;
+  const w = Math.acos(cw) / r, toDate = j => new Date((j - 2440587.5) * 864e5);
+  return { rise: toDate(Jt - w / 360), set: toDate(Jt + w / 360) };
+}
+let theme = store.get('theme', 'auto');
+const hm = d => d.toLocaleTimeString('ka-GE', { hour: '2-digit', minute: '2-digit', hour12: false });
+function applyTheme() {
+  let mode = theme;
+  const p = me || map.getCenter(), st = sunTimes(p.lat, p.lng);
+  if (st) $('sunInfo').textContent = `მზის ამოსვლა ${hm(st.rise)} · ჩასვლა ${hm(st.set)}`;
+  if (mode === 'auto') { const now = new Date(); mode = st && now > st.rise && now < st.set ? 'day' : 'night'; }
+  document.body.classList.toggle('day', mode === 'day');
+  document.body.classList.toggle('night', mode !== 'day');
+  document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === theme));
+}
+document.querySelectorAll('#themeSeg button').forEach(b => b.onclick = () => { theme = b.dataset.v; store.set('theme', theme); applyTheme(); });
+applyTheme(); setInterval(applyTheme, 5 * 60 * 1000);
+
+/* ---------- Settings panel ---------- */
+function openSettings() { $('settings').hidden = $('setBg').hidden = false; $('ocmKey').value = store.get('ocmKey', '') || ''; }
+function closeSettings() { $('settings').hidden = $('setBg').hidden = true; }
+$('gear').onclick = openSettings;
+$('closeSet').onclick = $('setBg').onclick = closeSettings;
+$('ocmKey').onchange = () => {
+  const k = $('ocmKey').value.trim(); store.set('ocmKey', k || null);
+  localStorage.removeItem('ocm_chargers'); chargers = null; drawChargers();
+  toast(k ? 'გასაღები შენახულია' : 'გასაღები წაიშალა');
+};
+let clearArmed = 0;
+$('clearCams').onclick = () => {
+  if (!userCams.length) return;
+  if (Date.now() - clearArmed > 4000) { clearArmed = Date.now(); toast('დააჭირე ისევ, რომ ყველა წაიშალოს'); return; }
+  userCams = []; store.set('userCams', userCams); drawCams(); checkCameras(); toast('ყველა ჩემი კამერა წაიშალა');
+};
 
 loadCams();
 drawChargers();
