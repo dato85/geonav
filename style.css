@@ -101,7 +101,9 @@ body.nav #spd{left:16px;right:auto;bottom:124px}
 }
 
 /* day theme */
-body.day{--bg:#eef1f4;--p:rgba(255,255,255,.97);--t:#14171a;--m:#5b6470;--line:#d5dbe2;--s2:#eceff3;--s3:#f2f4f7;--pop:#fff}
+body.day{--bg:#cfd3d6;--p:rgba(232,235,238,.96);--t:#111417;--m:#4d5661;--line:#c3c9d0;--s2:#d9dde2;--s3:#dfe3e7;--pop:#e8ebee}
+body.day .dark-tiles{filter:brightness(.8) contrast(1.18) saturate(.8) sepia(.12)}
+body.day .leaflet-container{background:#cfd3d6}
 body.day .card,body.day .btn.rnd{box-shadow:0 6px 20px #0002}
 body.day #toast{background:#14171aee;color:#fff}
 body.day .leaflet-control-attribution{background:rgba(255,255,255,.7)!important;color:#444!important}
