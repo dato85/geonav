@@ -147,3 +147,8 @@ body.day .btn.rnd.on svg{color:#fff}
 .alts .btn.on{background:var(--a);color:#fff}
 .altTip{background:var(--pop);color:var(--t);border:1px solid var(--line);font-size:15px;font-weight:700;border-radius:10px;padding:4px 10px;box-shadow:0 3px 10px #0006}
 .altTip::before{display:none}
+.poi{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;pointer-events:none;font-size:13px;font-weight:700;color:var(--t);text-shadow:0 0 3px var(--bg),0 0 3px var(--bg),0 0 6px var(--bg)}
+.poi i{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;border:2px solid #fff;box-shadow:0 2px 6px #0007;flex:none}
+.poi i svg{width:14px;height:14px}
+.poi.big{font-size:15px}.poi.big i{width:30px;height:30px}.poi.big i svg{width:17px;height:17px}
+.poi span{max-width:160px;overflow:hidden;text-overflow:ellipsis}
