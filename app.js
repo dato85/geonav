@@ -480,6 +480,34 @@ $('clearCams').onclick = () => {
   userCams = []; store.set('userCams', userCams); drawCams(); checkCameras(); toast('ყველა ჩემი კამერა წაიშალა');
 };
 
+/* ---------- Saved places: Home / Work ---------- */
+const PL = { home: { btn: 'plHome', info: 'homeInfo', name: 'სახლი' }, work: { btn: 'plWork', info: 'workInfo', name: 'სამსახური' } };
+function drawPlaces() {
+  for (const k in PL) {
+    const p = store.get('place_' + k);
+    $(PL[k].btn).classList.toggle('unset', !p);
+    $(PL[k].info).textContent = p ? (p.addr || p.name) : 'არ არის შენახული';
+  }
+}
+function goPlace(k) {
+  const p = store.get('place_' + k);
+  if (!p) { toast(`${PL[k].name} ჯერ არ არის შენახული. მოძებნე მისამართი და დააჭირე „შენახვა როგორც ${PL[k].name}“`, 5000); return; }
+  $('results').hidden = true;
+  setDestination(p.lat, p.lng, PL[k].name, p.addr || p.name);
+}
+function savePlace(k) {
+  if (!dest) return;
+  store.set('place_' + k, { lat: dest.lat, lng: dest.lng, name: dest.name, addr: $('dstAddr').textContent ? `${dest.name}, ${$('dstAddr').textContent}` : dest.name });
+  drawPlaces(); toast(`შენახულია: ${PL[k].name}`);
+}
+$('plHome').onclick = () => goPlace('home');
+$('plWork').onclick = () => goPlace('work');
+$('saveHome').onclick = () => savePlace('home');
+$('saveWork').onclick = () => savePlace('work');
+$('clearHome').onclick = () => { localStorage.removeItem('place_home'); drawPlaces(); toast('სახლი წაიშალა'); };
+$('clearWork').onclick = () => { localStorage.removeItem('place_work'); drawPlaces(); toast('სამსახური წაიშალა'); };
+drawPlaces();
+
 loadCams();
 drawChargers();
 if ('geolocation' in navigator) {
