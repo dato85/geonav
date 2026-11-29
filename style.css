@@ -70,7 +70,7 @@ body.nav #spd{left:16px;right:auto;bottom:124px}
 #toast{position:absolute;bottom:130px;left:50%;transform:translateX(-50%);z-index:1200;background:#000d;padding:14px 24px;border-radius:14px;font-size:20px;max-width:90%;text-align:center}
 
 /* map markers */
-.car svg{width:52px;height:52px;display:block;transition:transform .4s linear}
+.car svg{width:52px;height:52px;display:block}
 .chg{background:#1f9d55;color:#fff;border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;border:3px solid #fff;box-shadow:0 2px 8px #0008}
 .chg svg{width:16px;height:16px}
 .chg.ocm{background:#0f7a8a}

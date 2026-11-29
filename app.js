@@ -51,7 +51,7 @@ const CAR = '<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="28" fill="#2f7b
 
 /* ---------- Map ---------- */
 const last = store.get('lastView', { lat: 41.7151, lng: 44.8271, z: 13 }); // Tbilisi
-const map = L.map('map', { zoomControl: false }).setView([last.lat, last.lng], last.z);
+const map = L.map('map', { zoomControl: false, rotate: true, bearing: 0, touchRotate: false, rotateControl: false, shiftKeyRotate: false, compassBearing: false }).setView([last.lat, last.lng], last.z);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19, className: 'dark-tiles',
   attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
@@ -79,6 +79,21 @@ const fmtDist = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' კ�
 const fmtTime = s => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} სთ ${m} წთ` : `${m} წთ`; };
 const fmtClock = s => new Date(Date.now() + s * 1000).toLocaleTimeString('ka-GE', { hour: '2-digit', minute: '2-digit', hour12: false });
 
+/* ---------- Heading-up (map turns with direction of travel) ---------- */
+let headingUp = store.get('headingUp', true);
+function setBearing(b) {
+  if (Math.abs(((b - map.getBearing()) + 540) % 360 - 180) < 3) return; // ignore tiny jitter
+  map.setBearing(b);
+  $('compass').querySelector('svg').style.transform = `rotate(${map.getBearing()}deg)`;
+}
+function updateCompassBtn() { $('compass').classList.toggle('on', headingUp); }
+updateCompassBtn();
+$('compass').onclick = () => {
+  headingUp = !headingUp; store.set('headingUp', headingUp); updateCompassBtn();
+  if (!headingUp) setBearing(0); else if (follow) setBearing(-heading);
+  toast(headingUp ? 'რუკა ბრუნავს მოძრაობის მიმართულებით' : 'ჩრდილოეთი ზემოთ');
+};
+
 /* ---------- Live location ---------- */
 let me = null, prev = null, heading = 0, meMarker = null, follow = false, navigating = false;
 function onPos(p) {
@@ -88,7 +103,8 @@ function onPos(p) {
   else if (prev && dist(prev, me) > 4) heading = bearing(prev, me);
   if (!meMarker) meMarker = L.marker([me.lat, me.lng], { icon: L.divIcon({ className: 'car', html: CAR, iconSize: [52, 52] }), zIndexOffset: 1000, interactive: false }).addTo(map);
   else meMarker.setLatLng([me.lat, me.lng]);
-  const el = meMarker.getElement()?.querySelector('svg'); if (el) el.style.transform = `rotate(${heading}deg)`;
+  if (follow && headingUp && (me.speed == null || me.speed > 1.5)) setBearing(-heading);
+  const el = meMarker.getElement()?.querySelector('svg'); if (el) el.style.transform = `rotate(${(heading + map.getBearing()) % 360}deg)`;
   const kmh = me.speed != null && me.speed >= 0 ? Math.round(me.speed * 3.6) : null;
   if (kmh != null) { $('spd').hidden = false; $('speed').textContent = kmh; }
   if (follow) map.setView([me.lat, me.lng], navigating ? Math.max(map.getZoom(), 17) : map.getZoom(), { animate: true });
@@ -168,6 +184,7 @@ async function calcRoute(fit) {
 }
 function fitRoute() {
   if (!routeLine) return;
+  setBearing(0);
   const wide = innerWidth > 640;
   map.fitBounds(routeLine.getBounds(), { paddingTopLeft: [wide ? 480 : 30, wide ? 40 : 300], paddingBottomRight: [100, wide ? 130 : 160] });
 }
