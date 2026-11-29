@@ -62,11 +62,12 @@ const CAR = '<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="28" fill="#2f7b
 
 /* ---------- Map ---------- */
 const last = store.get('lastView', { lat: 41.7151, lng: 44.8271, z: 13 }); // Tbilisi
-const map = L.map('map', { zoomControl: false, rotate: true, bearing: 0, touchRotate: false, rotateControl: false, shiftKeyRotate: false, compassBearing: false }).setView([last.lat, last.lng], last.z);
+const map = L.map('map', { zoomControl: false, zoomSnap: 0.5, rotate: true, bearing: 0, touchRotate: false, rotateControl: false, shiftKeyRotate: false, compassBearing: false }).setView([last.lat, last.lng], last.z);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19, className: 'dark-tiles', updateWhenZooming: false, updateWhenIdle: true, keepBuffer: 3,
   attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
-map.on('moveend', () => { const c = map.getCenter(); store.set('lastView', { lat: c.lat, lng: c.lng, z: map.getZoom() }); });
+let lvT = 0;
+map.on('moveend', () => { clearTimeout(lvT); lvT = setTimeout(() => { const c = map.getCenter(); store.set('lastView', { lat: c.lat, lng: c.lng, z: Math.round(map.getZoom()) }); }, 2000); });
 const poiCanvas = L.canvas({ padding: 0.3, tolerance: 10 });
 $('zoomIn').onclick = () => map.zoomIn();
 $('zoomOut').onclick = () => map.zoomOut();
@@ -90,6 +91,40 @@ function bearing(a, b) {
 const fmtDist = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' კმ' : Math.max(10, Math.round(m / 10) * 10) + ' მ';
 const fmtTime = s => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} სთ ${m} წთ` : `${m} წთ`; };
 const fmtClock = s => new Date(Date.now() + s * 1000).toLocaleTimeString('ka-GE', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+
+/* ---------- Smooth movement: glide arrow + map between GPS fixes (≈30 fps) ---------- */
+const anim = { from: null, to: null, t0: 0, dur: 1000, lastFix: 0, raf: 0, lastFrame: 0, cur: null };
+const lerpAng = (a, b, k) => a + ((((b - a) % 360) + 540) % 360 - 180) * k;
+function navZoom(kmh) { return kmh == null ? 17 : kmh < 35 ? 18 : kmh < 70 ? 17.5 : kmh < 100 ? 17 : 16.5; }
+function glideTo(lat, lng, h, kmh) {
+  const now = performance.now();
+  anim.dur = Math.min(1300, Math.max(200, now - anim.lastFix || 1000)); anim.lastFix = now;
+  anim.from = anim.cur || { lat, lng, h }; anim.to = { lat, lng, h, kmh }; anim.t0 = now;
+  if (!followedOnce && follow) { followedOnce = true; map.setView([lat, lng], navigating ? navZoom(kmh) : Math.max(map.getZoom(), 16), { animate: false }); }
+  if (!anim.raf) anim.raf = requestAnimationFrame(frame);
+}
+function frame(now) {
+  anim.raf = 0;
+  if (now - anim.lastFrame < 30) { anim.raf = requestAnimationFrame(frame); return; } // cap ~30 fps for weak hardware
+  anim.lastFrame = now;
+  const k = Math.min(1, (now - anim.t0) / anim.dur), f = anim.from, t = anim.to;
+  const c = anim.cur = { lat: f.lat + (t.lat - f.lat) * k, lng: f.lng + (t.lng - f.lng) * k, h: lerpAng(f.h, t.h, k) };
+  meMarker.setLatLng([c.lat, c.lng]);
+  if (follow) {
+    if (headingUp && (t.kmh == null || t.kmh > 5) && Math.abs(((-c.h - map.getBearing()) + 540) % 360 - 180) > 0.7) {
+      map.setBearing(-c.h); $('compass').querySelector('svg').style.transform = `rotate(${map.getBearing()}deg)`;
+    }
+    const z = navigating ? navZoom(t.kmh) : map.getZoom();
+    if (Math.abs(z - map.getZoom()) > 0.01) map.setView([c.lat, c.lng], z, { animate: false });
+    else { // small pan: shift the map without resetting the view (cheap, keeps vectors in place)
+      const off = map.latLngToContainerPoint([c.lat, c.lng]).subtract(map.getSize().divideBy(2));
+      if (Math.abs(off.x) + Math.abs(off.y) > 0.5) map.panBy(off, { animate: false });
+    }
+  }
+  const el = meMarker.getElement()?.querySelector('svg'); if (el) el.style.transform = `rotate(${(c.h + map.getBearing()) % 360}deg)`;
+  if (k < 1) anim.raf = requestAnimationFrame(frame);
+}
 
 /* ---------- Heading-up (map turns with direction of travel) ---------- */
 let headingUp = store.get('headingUp', true);
@@ -122,21 +157,13 @@ function onPos(p, sim) {
     else roadLimit = null;
   }
   if (!meMarker) meMarker = L.marker([me.lat, me.lng], { icon: L.divIcon({ className: 'car', html: CAR, iconSize: [52, 52] }), zIndexOffset: 1000, interactive: false }).addTo(map);
-  else meMarker.setLatLng([me.lat, me.lng]);
-  if (follow && headingUp && (me.speed == null || me.speed > 1.5)) setBearing(-heading);
-  const el = meMarker.getElement()?.querySelector('svg'); if (el) el.style.transform = `rotate(${(heading + map.getBearing()) % 360}deg)`;
   const kmh = me.speed != null && me.speed >= 0 ? Math.round(me.speed * 3.6) : null;
   if (kmh != null) { $('spd').hidden = false; $('speed').textContent = kmh; }
-  if (follow && (!prev || dist(prev, me) > 2 || !followedOnce)) {
-    followedOnce = true;
-    const z = navigating ? Math.max(map.getZoom(), 17) : map.getZoom();
-    if (z !== map.getZoom()) map.setView([me.lat, me.lng], z, { animate: false });
-    else map.panTo([me.lat, me.lng], { animate: true, duration: 0.8, easeLinearity: 1, noMoveStart: true });
-  }
+  glideTo(me.lat, me.lng, heading, kmh);
   checkCameras();
   if (navigating) updateNav();
 }
-function setFollow(on) { follow = on; $('locate').classList.toggle('on', on); applyPitch(); }
+function setFollow(on) { if (on && !follow) followedOnce = false; follow = on; $('locate').classList.toggle('on', on); applyPitch(); }
 $('locate').onclick = () => {
   setFollow(!follow);
   if (follow && me) map.setView([me.lat, me.lng], Math.max(map.getZoom(), 16));
@@ -272,16 +299,19 @@ function clearAll() {
 $('clearRoute').onclick = clearAll;
 $('startNav').onclick = () => {
   if (!route) { toast('ჯერ მარშრუტი არ არის'); return; }
-  navigating = true; document.body.classList.add('nav'); loadRouteLimits();
+  navigating = true; document.body.classList.add('nav'); loadRouteLimits(); drawChargers(); drawCams(); lastLayerRedraw = Date.now();
   altLines.forEach(l => l.remove()); altLines = []; $('alts').hidden = true;
   $('man').hidden = $('eta').hidden = false;
   setFollow(true); unlockAudio();
   if (me) map.setView([me.lat, me.lng], 17);
   updateNav();
 };
+let lastLayerRedraw = 0;
 function stopNav() {
   stopDemo();
-  navigating = false; document.body.classList.remove('nav');
+  const was = navigating;
+  navigating = false;
+  if (was) { drawChargers(); drawCams(); } document.body.classList.remove('nav');
   $('man').hidden = $('eta').hidden = $('street').hidden = true;
 }
 $('endNav').onclick = () => { stopNav(); fitRoute(); };
@@ -360,6 +390,7 @@ function distToRoute(p) {
 function updateNav() {
   if (!route || !me) return;
   if (limFor !== route && Date.now() - limRetry > 60000) loadRouteLimits();
+  if (Date.now() - lastLayerRedraw > 60000) { lastLayerRedraw = Date.now(); drawChargers(); drawCams(); }
   const off = me.off ?? distToRoute(me);
   if (off > OFF_ROUTE_M && me.acc < 60 && Date.now() - lastReroute > 15000) { // skip on jumpy Wi-Fi location
     lastReroute = Date.now(); calcRoute(false, true); return;
@@ -462,7 +493,8 @@ async function drawChargers() {
   if (!chargersOn) return;
   const pts = await loadChargers();
   if (!chargersOn) return;
-  chargerLayer = L.layerGroup(pts.map(p => L.circleMarker([p.lat, p.lng], { renderer: poiCanvas, bubblingMouseEvents: false, radius: 9, weight: 3, color: '#fff', fillColor: p.src === 'ocm' ? '#0f7a8a' : '#1f9d55', fillOpacity: 1 })
+  const near = q => !navigating || !me || dist(me, q) < 6000;
+  chargerLayer = L.layerGroup(pts.filter(near).map(p => L.circleMarker([p.lat, p.lng], { renderer: poiCanvas, bubblingMouseEvents: false, radius: 9, weight: 3, color: '#fff', fillColor: p.src === 'ocm' ? '#0f7a8a' : '#1f9d55', fillOpacity: 1 })
     .bindPopup(`<b>${esc(p.name)}</b>${p.op && p.op !== p.name ? '<br>' + esc(p.op) : ''}${p.plugs ? '<br>🔌 ' + esc(p.plugs) : ''}<br><small style="color:#9aa3ae">${p.src === 'ocm' ? 'Open Charge Map (CC BY 4.0)' : 'OpenStreetMap'}</small><button class="btn on" data-go="${p.lat},${p.lng}" data-name="${esc(p.name)}">წასვლა</button>`))).addTo(map);
 }
 $('toggleChargers').onclick = () => { chargersOn = !chargersOn; store.set('chargersOn', chargersOn); drawChargers(); };
@@ -489,7 +521,7 @@ function drawCams() {
   $('toggleCams').classList.toggle('on', camsOn);
   if (!camsOn) return;
   camLayer = L.layerGroup([
-    ...osmCams.map(c => L.circleMarker([c.lat, c.lng], { renderer: poiCanvas, bubblingMouseEvents: false, radius: 8, weight: 3, color: '#fff', fillColor: '#ff4d55', fillOpacity: 1 }).bindPopup(`სიჩქარის კამერა${c.tags.maxspeed ? '<br>ლიმიტი: ' + esc(c.tags.maxspeed) : ''}<br><small style="color:#9aa3ae">OpenStreetMap</small>`)),
+    ...osmCams.filter(c => !navigating || !me || dist(me, c) < 6000).map(c => L.circleMarker([c.lat, c.lng], { renderer: poiCanvas, bubblingMouseEvents: false, radius: 8, weight: 3, color: '#fff', fillColor: '#ff4d55', fillOpacity: 1 }).bindPopup(`სიჩქარის კამერა${c.tags.maxspeed ? '<br>ლიმიტი: ' + esc(c.tags.maxspeed) : ''}<br><small style="color:#9aa3ae">OpenStreetMap</small>`)),
     ...userCams.map(c => L.marker([c.lat, c.lng], { zIndexOffset: 2000, icon: L.divIcon({ className: '', html: `<div class="cam user">${CAM}</div>`, iconSize: [30, 30] }) }).bindPopup(`ჩემი დამატებული კამერა<button class="btn end" data-delcam="${esc(c.id)}">წაშლა</button>`))
   ]).addTo(map);
 }
@@ -614,7 +646,7 @@ let demo = null;
 function startDemo() {
   if (!route) { toast('ჯერ აირჩიე დანიშნულება'); return; }
   const pts = routeLine.getLatLngs().map(ll => ({ lat: ll.lat, lng: ll.lng }));
-  let seg = 1, along = 0, SPEED = 14; const TICK = 250; // speed follows the road's limit, 4 updates per second
+  let seg = 1, along = 0, SPEED = 14; const TICK = 1000; // speed follows the road's limit; 1 fix per second like real GPS, glide fills in
   closeSettings();
   if (!navigating) $('startNav').click();
   demo = setInterval(() => {
@@ -688,7 +720,7 @@ async function refreshPois() {
     if (!b2.contains([lat, lng])) continue;
     const p = { lat, lng, name, cat, big: cat === 'mall' };
     if (shown.some(q => q.name === name && dist(q, p) < 150)) continue;
-    shown.push(p); if (shown.length >= 120) break;
+    shown.push(p); if (shown.length >= (navigating ? 40 : 120)) break;
   }
   for (const p of shown) {
     L.marker([p.lat, p.lng], { interactive: false, keyboard: false, zIndexOffset: p.big ? 500 : 0,
@@ -696,7 +728,11 @@ async function refreshPois() {
         html: `<div class="poi${p.big ? ' big' : ''}"><i style="background:${CAT_COL[p.cat]}"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${POI_GLYPH[p.cat]}</svg></i><span>${esc(p.name)}</span></div>` }) }).addTo(poiLayer);
   }
 }
-map.on('moveend zoomend', () => { clearTimeout(poiTimer); poiTimer = setTimeout(refreshPois, 700); });
+let poiLast = 0;
+map.on('moveend zoomend', () => {
+  if (navigating) { if (Date.now() - poiLast > 5000) { poiLast = Date.now(); refreshPois(); } return; } // throttle while driving
+  clearTimeout(poiTimer); poiTimer = setTimeout(refreshPois, 700);
+});
 $('poiTg').classList.toggle('on', poisOn);
 setTimeout(loadAllPois, 4000); // fetch in background after chargers/cameras
 $('poiTg').onclick = () => { poisOn = !poisOn; store.set('poisOn', poisOn); $('poiTg').classList.toggle('on', poisOn); refreshPois(); };
