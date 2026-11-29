@@ -561,8 +561,8 @@ function stopDemo() {
 $('demoBtn').onclick = () => demo ? stopDemo() : startDemo();
 
 /* ---------- Places & brands (malls, McDonald's, fuel...) from OSM, visible area only ---------- */
-const POI_MINZ = 15, CELL = 0.02;
-let poisOn = store.get('poisOn', true), poiLayer = L.layerGroup().addTo(map), poiMem = {}, poiTimer = null, poiBusy = false;
+const POI_MINZ = 15;
+let poisOn = store.get('poisOn', true), poiLayer = L.layerGroup().addTo(map), poiTimer = null;
 const POI_GLYPH = {
   mall: '<path d="M6 8h12l-1 12H7z"/><path d="M9 8a3 3 0 0 1 6 0"/>',
   food: '<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M16 3c-2 1-3 4-3 7h3v11"/>',
@@ -579,56 +579,50 @@ function poiCat(t) {
   if (t.amenity === 'bank') return ['bank', '#0ea5e9'];
   return ['brand', '#3b82f6'];
 }
-async function fetchCells(cells) {
-  const q = cells.map(([a, b]) => { const bb = `${a * CELL},${b * CELL},${(a + 1) * CELL},${(b + 1) * CELL}`;
-    return `nwr["shop"~"^(mall|department_store)$"](${bb});nwr["brand"]["name"](${bb});nwr["amenity"="fuel"](${bb});`; }).join('');
-  const r = await fetch(OVERPASS, { method: 'POST', body: 'data=' + encodeURIComponent(`[out:json][timeout:25];(${q});out center tags;`), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-  if (!r.ok) throw new Error('Overpass ' + r.status);
-  const els = (await r.json()).elements;
-  for (const [a, b] of cells) poiMem[a + ':' + b] = [];
-  for (const e of els) {
-    const lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon, t = e.tags || {};
-    const name = t['name:ka'] || t.name || t.brand; if (!name || lat == null) continue;
-    const k = Math.floor(lat / CELL) + ':' + Math.floor(lng / CELL);
-    (poiMem[k] = poiMem[k] || []).push({ lat, lng, name, cat: poiCat(t), big: t.shop === 'mall' });
-  }
-  for (const [a, b] of cells) store.set('poi_' + a + ':' + b, { t: Date.now(), d: poiMem[a + ':' + b] });
+let poiAll = null, poiLoading = false;
+async function loadAllPois() { // whole Georgia once, cached 7 days (compact)
+  if (poiAll || poiLoading) return;
+  const c = store.get('poi_all');
+  if (c && Date.now() - c.t < 7 * 864e5) { poiAll = c.d; return; }
+  poiLoading = true;
+  try {
+    const q = `[out:json][timeout:120];(nwr["shop"~"^(mall|department_store|supermarket)$"]["name"](${bb});nwr["brand"]["name"](${bb});nwr["amenity"="fuel"](${bb}););out center tags;`;
+    const r = await fetch(OVERPASS, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    if (!r.ok) throw new Error('Overpass ' + r.status);
+    poiAll = [];
+    for (const e of (await r.json()).elements) {
+      const lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon, t = e.tags || {};
+      const name = t['name:ka'] || t.name || t.brand; if (!name || lat == null) continue;
+      const [cat] = poiCat(t);
+      poiAll.push([+lat.toFixed(5), +lng.toFixed(5), name, cat]);
+    }
+    store.set('poi_all', { t: Date.now(), d: poiAll });
+  } catch (e) { setTimeout(() => { poiLoading = false; refreshPois(); }, 60000); return; }
+  poiLoading = false;
 }
+const CAT_COL = { mall: '#9b5de5', fuel: '#f59e0b', food: '#ef4444', market: '#16a34a', bank: '#0ea5e9', brand: '#3b82f6' };
 async function refreshPois() {
   poiLayer.clearLayers();
   if (!poisOn || map.getZoom() < POI_MINZ) return;
-  const bnd = map.getBounds(), cells = [];
-  for (let a = Math.floor(bnd.getSouth() / CELL); a <= Math.floor(bnd.getNorth() / CELL); a++)
-    for (let b = Math.floor(bnd.getWest() / CELL); b <= Math.floor(bnd.getEast() / CELL); b++) cells.push([a, b]);
-  if (cells.length > 12) return;
-  const missing = cells.filter(([a, b]) => {
-    const k = a + ':' + b; if (poiMem[k]) return false;
-    const c = store.get('poi_' + k); if (c && Date.now() - c.t < 7 * 864e5) { poiMem[k] = c.d; return false; }
-    return true;
-  });
-  if (missing.length && !poiBusy) {
-    poiBusy = true;
-    try { await fetchCells(missing); } catch (e) { /* Overpass busy; try again on next move */ }
-    poiBusy = false;
-  }
-  poiLayer.clearLayers();
-  if (!poisOn || map.getZoom() < POI_MINZ) return;
+  if (!poiAll) { await loadAllPois(); if (!poiAll) return; poiLayer.clearLayers(); if (!poisOn || map.getZoom() < POI_MINZ) return; }
   const b2 = map.getBounds().pad(0.1), shown = [];
-  for (const [a, b] of cells) for (const p of poiMem[a + ':' + b] || []) {
-    if (!b2.contains([p.lat, p.lng]) || shown.some(q => q.name === p.name && dist(q, p) < 150) || shown.length > 120) continue;
-    shown.push(p);
+  for (const [lat, lng, name, cat] of poiAll) {
+    if (!b2.contains([lat, lng])) continue;
+    const p = { lat, lng, name, cat, big: cat === 'mall' };
+    if (shown.some(q => q.name === name && dist(q, p) < 150)) continue;
+    shown.push(p); if (shown.length >= 120) break;
   }
-  shown.sort((x, y) => y.big - x.big);
   for (const p of shown) {
-    const [cat, col] = p.cat;
     L.marker([p.lat, p.lng], { interactive: false, keyboard: false, zIndexOffset: p.big ? 500 : 0,
       icon: L.divIcon({ className: '', iconSize: null, iconAnchor: [14, 14],
-        html: `<div class="poi${p.big ? ' big' : ''}"><i style="background:${col}"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${POI_GLYPH[cat]}</svg></i><span>${esc(p.name)}</span></div>` }) }).addTo(poiLayer);
+        html: `<div class="poi${p.big ? ' big' : ''}"><i style="background:${CAT_COL[p.cat]}"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${POI_GLYPH[p.cat]}</svg></i><span>${esc(p.name)}</span></div>` }) }).addTo(poiLayer);
   }
 }
 map.on('moveend zoomend', () => { clearTimeout(poiTimer); poiTimer = setTimeout(refreshPois, 700); });
 $('poiTg').classList.toggle('on', poisOn);
-$('poiTg').onclick = () => { poisOn = !poisOn; store.set('poisOn', poisOn); $('poiTg').classList.toggle('on', poisOn); refreshPois(); };
+setTimeout(loadAllPois, 4000); // fetch in background after chargers/cameras
+$('poiTg').onclick = () => { poisOn = !poisOn; store.set('poisOn', poisOn); $('poiTg').classList.toggle('on', poisOn);
+setTimeout(loadAllPois, 4000); // fetch in background after chargers/cameras refreshPois(); };
 refreshPois();
 
 /* ---------- Saved places: Home / Work ---------- */
