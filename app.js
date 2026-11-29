@@ -97,11 +97,18 @@ $('compass').onclick = $('hdgTg').onclick = () => {
 
 /* ---------- Live location ---------- */
 let followedOnce = false, me = null, prev = null, heading = 0, meMarker = null, follow = false, navigating = false;
-function onPos(p) {
+function onPos(p, sim) {
+  if (demo && !sim) return; // ignore real GPS while the demo drive runs
   prev = me;
-  me = { lat: p.coords.latitude, lng: p.coords.longitude, speed: p.coords.speed };
+  me = { lat: p.coords.latitude, lng: p.coords.longitude, speed: p.coords.speed, acc: p.coords.accuracy || 0, off: null };
   if (p.coords.heading != null && !isNaN(p.coords.heading) && (me.speed || 0) > 1) heading = p.coords.heading;
   else if (prev && dist(prev, me) > 4) heading = bearing(prev, me);
+  // snap to the blue route line while navigating
+  if (navigating && routeLine) {
+    const sn = snapToRoute(me);
+    me.off = sn.d;
+    if (sn.d < SNAP_M) { me.lat = sn.lat; me.lng = sn.lng; heading = sn.bearing; }
+  }
   if (!meMarker) meMarker = L.marker([me.lat, me.lng], { icon: L.divIcon({ className: 'car', html: CAR, iconSize: [52, 52] }), zIndexOffset: 1000, interactive: false }).addTo(map);
   else meMarker.setLatLng([me.lat, me.lng]);
   if (follow && headingUp && (me.speed == null || me.speed > 1.5)) setBearing(-heading);
@@ -211,6 +218,7 @@ $('startNav').onclick = () => {
   updateNav();
 };
 function stopNav() {
+  stopDemo();
   navigating = false; document.body.classList.remove('nav');
   $('man').hidden = $('eta').hidden = $('street').hidden = true;
 }
@@ -226,6 +234,19 @@ function stepLabel(s) {
   return s.name || MOD_KA[m] || 'გააგრძელეთ';
 }
 let projCache = { line: null, pts: [] };
+const SNAP_M = 40;
+const pxToM = lat => 40075016 * Math.cos(lat * Math.PI / 180) / (256 * 2 ** 17);
+function snapToRoute(p) {
+  if (projCache.line !== routeLine) projCache = { line: routeLine, pts: routeLine.getLatLngs().map(ll => map.project(ll, 17)) };
+  const pts = projCache.pts, P = map.project([p.lat, p.lng], 17);
+  let best = Infinity, bp = null, bi = 1;
+  for (let i = 1; i < pts.length; i++) {
+    const c = L.LineUtil.closestPointOnSegment(P, pts[i - 1], pts[i]), d = P.distanceTo(c);
+    if (d < best) { best = d; bp = c; bi = i; }
+  }
+  const ll = map.unproject(bp, 17), a = map.unproject(pts[bi - 1], 17), b = map.unproject(pts[bi], 17);
+  return { lat: ll.lat, lng: ll.lng, d: best * pxToM(p.lat), bearing: bearing(a, b) };
+}
 function distToRoute(p) {
   if (projCache.line !== routeLine) projCache = { line: routeLine, pts: routeLine.getLatLngs().map(ll => map.project(ll, 17)) };
   let best = Infinity; const pts = projCache.pts;
@@ -238,7 +259,8 @@ function distToRoute(p) {
 }
 function updateNav() {
   if (!route || !me) return;
-  if (distToRoute(me) > OFF_ROUTE_M && Date.now() - lastReroute > 15000) {
+  const off = me.off ?? distToRoute(me);
+  if (off > OFF_ROUTE_M && me.acc < 60 && Date.now() - lastReroute > 15000) { // skip on jumpy Wi-Fi location
     lastReroute = Date.now(); toast('მარშრუტის გადათვლა…'); calcRoute(false); return;
   }
   const steps = route.legs[0].steps;
@@ -487,6 +509,35 @@ $('clearCams').onclick = () => {
   if (Date.now() - clearArmed > 4000) { clearArmed = Date.now(); toast('დააჭირე ისევ, რომ ყველა წაიშალოს'); return; }
   userCams = []; store.set('userCams', userCams); drawCams(); checkCameras(); toast('ყველა ჩემი კამერა წაიშალა');
 };
+
+/* ---------- Demo drive: the arrow drives along the route (for testing on a computer) ---------- */
+let demo = null;
+function startDemo() {
+  if (!route) { toast('ჯერ აირჩიე დანიშნულება'); return; }
+  const pts = routeLine.getLatLngs().map(ll => ({ lat: ll.lat, lng: ll.lng }));
+  let seg = 1, along = 0; const SPEED = 14, TICK = 250; // ~50 km/h, 4 updates per second
+  closeSettings();
+  if (!navigating) $('startNav').click();
+  demo = setInterval(() => {
+    let step = SPEED * TICK / 1000;
+    while (seg < pts.length) {
+      const L1 = dist(pts[seg - 1], pts[seg]);
+      if (along + step <= L1) { along += step; break; }
+      step -= L1 - along; along = 0; seg++;
+    }
+    if (seg >= pts.length) { stopDemo(); return; }
+    const a = pts[seg - 1], b = pts[seg], L1 = dist(a, b) || 1, t = along / L1;
+    onPos({ coords: { latitude: a.lat + (b.lat - a.lat) * t, longitude: a.lng + (b.lng - a.lng) * t, speed: SPEED, heading: bearing(a, b), accuracy: 5 } }, true);
+  }, TICK);
+  $('demoBtn').textContent = 'დემოს გაჩერება';
+  toast('დემო მგზავრობა: ისარი მარშრუტს მიჰყვება');
+}
+function stopDemo() {
+  if (!demo) return;
+  clearInterval(demo); demo = null;
+  $('demoBtn').textContent = 'დემო მგზავრობა მარშრუტზე';
+}
+$('demoBtn').onclick = () => demo ? stopDemo() : startDemo();
 
 /* ---------- Saved places: Home / Work ---------- */
 const PL = { home: { btn: 'plHome', info: 'homeInfo', name: 'სახლი' }, work: { btn: 'plWork', info: 'workInfo', name: 'სამსახური' } };
