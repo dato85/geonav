@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ნავიგაცია A დახვეწილი</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a finished in-car product, night mode, calm and precise
+   IDEA: the Tesla centre screen while driving; map tilted, heading-up
+   PICTURE: two real screens: driving with a turn ahead, and route overview before start
+   COLOUR and TYPE: graphite map, one strong blue for route and manoeuvre, red only for cameras; Noto Sans Georgian
+   LAYOUT: title, then each screen full width with a short list of what changed */
+:root{color-scheme:dark;--bg:#0d0f12;--ink:#eef1f4;--mut:#98a2ad;--line:#262b33}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans Georgian",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(4vw,14px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4.4vw,46px);line-height:1.1;margin:0 0 10px;font-weight:800;text-wrap:balance}
+h2{font-size:24px;margin:clamp(28px,4vw,48px) 0 6px}
+.lead,.sub{color:var(--mut);max-width:68ch;margin:0 0 14px}
+ul.ch{color:var(--mut);margin:16px 0 0;padding-left:20px;columns:2 300px;gap:32px}
+ul.ch b{color:var(--ink)}
+.note{margin-top:28px;padding:16px 18px;border:1px solid var(--line);border-radius:14px;color:var(--mut)}
+
+/* screen */
+.scr{--p:rgba(20,23,28,.94);--t:#f4f6f8;--m:#9aa3ae;--a:#2f7bff;--a2:#1857c9;--red:#ff4d55;
+ position:relative;aspect-ratio:16/10;border-radius:clamp(10px,1.6vw,22px);overflow:hidden;container-type:inline-size;background:#101317;box-shadow:0 20px 60px #000a,0 0 0 1px #ffffff14;font-family:"Noto Sans Georgian",system-ui,sans-serif;color:var(--t)}
+.scr svg.map{position:absolute;inset:0;width:100%;height:100%}
+.tilt{position:absolute;inset:-30% -25% 0 -25%;transform:perspective(60cqw) rotateX(42deg);transform-origin:50% 100%}
+.tilt svg{width:100%;height:100%}
+.fade{position:absolute;inset:0 0 auto 0;height:26cqw;background:linear-gradient(#101317 30%,#10131700);pointer-events:none}
+.el{position:absolute}
+.card{background:var(--p);border:1px solid #2a3038;border-radius:1.6cqw;box-shadow:0 .8cqw 2.4cqw #0007}
+
+/* manoeuvre banner */
+.man{left:2cqw;top:2cqw;width:36cqw;border-radius:1.8cqw;overflow:hidden;box-shadow:0 .8cqw 2.4cqw #0008}
+.man .main{background:var(--a);display:flex;align-items:center;gap:2cqw;padding:1.8cqw 2.2cqw}
+.man svg{width:8cqw;height:8cqw;flex:none}
+.man .d{font-size:5.2cqw;font-weight:800;line-height:1}
+.man .s{font-size:2cqw;font-weight:600;margin-top:.6cqw;opacity:.95}
+.man .then{background:var(--a2);display:flex;align-items:center;gap:1.2cqw;padding:1cqw 2.2cqw;font-size:1.7cqw;font-weight:600}
+.man .then svg{width:2.8cqw;height:2.8cqw}
+
+/* camera + limit */
+.camw{left:50%;top:2cqw;transform:translateX(-20%);display:flex;align-items:center;gap:1.2cqw;background:var(--red);border-radius:1.6cqw;padding:1cqw 1.8cqw 1cqw 1.2cqw;font-size:2.1cqw;font-weight:800;box-shadow:0 .8cqw 2.4cqw #0007}
+.camw svg{width:3.4cqw;height:3.4cqw}
+
+.side{right:2cqw;top:2cqw;display:flex;flex-direction:column;gap:1.1cqw}
+.b{width:5.4cqw;height:5.4cqw;border-radius:50%;display:grid;place-items:center}
+.b svg{width:2.6cqw;height:2.6cqw}
+.b.on{background:var(--a);border-color:var(--a)}
+
+/* speed cluster */
+.spd{left:2cqw;bottom:11.5cqw;display:flex;align-items:center;gap:1.2cqw}
+.spd .now{width:9.6cqw;height:9.6cqw;border-radius:50%;display:grid;place-content:center;text-align:center}
+.spd .now b{font-size:4cqw;line-height:1}.spd .now span{font-size:1.2cqw;color:var(--m)}
+.lim{width:6.4cqw;height:6.4cqw;border-radius:50%;background:#fff;border:.8cqw solid #e0242c;color:#111;display:grid;place-items:center;font-size:2.6cqw;font-weight:800}
+
+/* street pill */
+.street{left:50%;bottom:11.5cqw;transform:translateX(-50%);padding:.8cqw 2.4cqw;border-radius:5cqw;font-size:2cqw;font-weight:600;white-space:nowrap}
+
+/* ETA bar */
+.eta{left:2cqw;right:2cqw;bottom:2cqw;height:8cqw;display:flex;align-items:center;gap:3cqw;padding:0 1.4cqw 0 2.6cqw;border-radius:2cqw}
+.eta .arr{font-size:3.8cqw;font-weight:800;line-height:1}
+.eta .arr small{display:block;font-size:1.4cqw;color:var(--m);font-weight:400;margin-top:.4cqw}
+.eta .rest{font-size:2.2cqw;color:var(--m)}.eta .rest b{color:var(--t);font-size:2.6cqw}
+.eta .bt{margin-left:auto;display:flex;gap:1cqw}
+.eta .bt div{height:5.4cqw;min-width:5.4cqw;padding:0 1.8cqw;border-radius:1.4cqw;background:#262c35;display:flex;align-items:center;justify-content:center;gap:.8cqw;font-size:1.8cqw;font-weight:700}
+.eta .bt svg{width:2.4cqw;height:2.4cqw}
+.eta .bt .end{background:#e5484d}
+
+.car{left:50%;bottom:24cqw;width:6cqw;height:6cqw;transform:translateX(-50%)}
+
+/* overview */
+.ov{left:2cqw;top:2cqw;bottom:2cqw;width:34cqw;border-radius:2cqw;padding:2.4cqw;display:flex;flex-direction:column;gap:1.6cqw}
+.srch{height:5.2cqw;border-radius:1.4cqw;background:#262c35;display:flex;align-items:center;gap:1.2cqw;padding:0 1.6cqw;font-size:1.9cqw;color:var(--m)}
+.srch svg{width:2.4cqw;height:2.4cqw}
+.dst{font-size:3cqw;font-weight:800;line-height:1.15}
+.adr{font-size:1.6cqw;color:var(--m);margin-top:-.8cqw}
+.nums{display:flex;justify-content:space-between;background:#1b2027;border-radius:1.4cqw;padding:1.4cqw 1.8cqw}
+.nums b{display:block;font-size:3cqw;line-height:1.1}.nums span{font-size:1.4cqw;color:var(--m)}
+.opt{display:flex;gap:1cqw}.opt div{flex:1;border:1px solid #333a44;border-radius:1.2cqw;padding:1cqw;font-size:1.5cqw;color:var(--m);text-align:center}
+.opt .sel{border-color:var(--a);color:var(--t);background:#1a2a44}
+.chip{display:flex;align-items:center;gap:1cqw;font-size:1.6cqw;color:var(--m)}.chip i{width:2.6cqw;height:2.6cqw;border-radius:50%;background:#1f9d55;display:grid;place-items:center;font-style:normal;color:#fff;font-size:1.4cqw}
+.go{margin-top:auto;height:7cqw;border-radius:1.6cqw;background:var(--a);display:flex;align-items:center;justify-content:center;gap:1.2cqw;font-size:2.8cqw;font-weight:800}
+.go svg{width:3cqw;height:3cqw}
+</style>
+</head>
+<body>
+<div class="band">
+  <h1>ვარიანტი A, დახვეწილი</h1>
+  <p class="lead">ასე გამოიყურება მართვისას და მარშრუტის არჩევისას. ეკრანი Tesla-ს პროპორციითაა. რუკა აქ დახატულია, აპში იქნება ნამდვილი OpenStreetMap.</p>
+
+  <h2>1. მართვისას</h2>
+  <p class="sub">300 მეტრში მარჯვნივ, მერე მარცხნივ; წინ სიჩქარის კამერაა.</p>
+  <div class="scr" id="nav"></div>
+  <ul class="ch">
+    <li><b>დიდი ლურჯი ბანერი</b> ისრით და მანძილით, ქვემოთ „შემდეგ“ მოხვევა</li>
+    <li><b>რუკა დახრილია</b> და მოძრაობის მიმართულებით ბრუნავს</li>
+    <li><b>მანქანის ისარი</b> წერტილის ნაცვლად</li>
+    <li><b>სიჩქარე და ლიმიტის ნიშანი</b> ერთად, მარცხნივ ქვემოთ</li>
+    <li><b>ქუჩის სახელი</b>, სადაც ახლა ხარ</li>
+    <li><b>ქვედა ზოლი</b>: ჩასვლის დრო, დარჩენილი წუთები და კმ, ხმა, მიმოხილვა, დასრულება</li>
+  </ul>
+
+  <h2>2. მარშრუტის არჩევა</h2>
+  <p class="sub">მისამართი იპოვე, ჯერ არ დაგიწყია.</p>
+  <div class="scr" id="ovw"></div>
+  <ul class="ch">
+    <li><b>მარცხენა პანელი</b>: სად მიდიხარ, მანძილი, დრო, ჩასვლა</li>
+    <li><b>დამტენები გზაზე</b> ნაჩვენებია მარშრუტთან</li>
+    <li><b>დიდი „დაწყება“ ღილაკი</b> თითისთვის მოსახერხებელი</li>
+  </ul>
+
+  <p class="note">მომწერე რა შევცვალო: ფერი, ზომა, რა დავამატო ან ამოვიღო. თუ მოგწონს, ზუსტად ასე ავაწყობ ნამდვილ აპში.</p>
+</div>
+<script>
+{
+const I={
+ right:'<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 44V26a8 8 0 0 1 8-8h18"/><path d="M32 9l9 9-9 9"/></svg>',
+ left:'<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M34 44V26a8 8 0 0 0-8-8H8"/><path d="M16 9l-9 9 9 9"/></svg>',
+ cam:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"><rect x="2" y="7" width="15" height="11" rx="2"/><path d="M17 11l5-3v9l-5-3"/><circle cx="9.5" cy="12.5" r="2.5"/></svg>',
+ loc:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="#fff"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg>',
+ plus:'<svg viewBox="0 0 24 24" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+ minus:'<svg viewBox="0 0 24 24" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h14"/></svg>',
+ bolt:'<svg viewBox="0 0 24 24" fill="#fff"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>',
+ snd:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>',
+ ovw:'<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>',
+ x:'<svg viewBox="0 0 24 24" stroke="#fff" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+ srch:'<svg viewBox="0 0 24 24" fill="none" stroke="#9aa3ae" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>',
+ play:'<svg viewBox="0 0 24 24" fill="#fff"><path d="M7 4l13 8-13 8z"/></svg>'
+};
+const C={bg:'#101317',blk:'#171b21',road:'#2a3039',main:'#38404b',edge:'#0b0d10',river:'#132a42',park:'#14231a',lbl:'#6b7480'};
+const grid=(rs)=>rs.map(([a,b,x,y,m])=>`<line x1="${a}" y1="${b}" x2="${x}" y2="${y}" stroke="${m?C.main:C.road}" stroke-width="${m?30:16}" stroke-linecap="round"/>`).join('');
+const route=(pts,w)=>`<polyline points="${pts}" fill="none" stroke="#0a2a66" stroke-width="${w+10}" stroke-linejoin="round" stroke-linecap="round"/><polyline points="${pts}" fill="none" stroke="#2f7bff" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"/>`;
+
+/* driving screen: tilted heading-up map */
+const navRoads=[[800,-200,800,1100,1],[0,420,1600,420,1],[0,120,1600,110,0],[0,720,1600,740,0],[350,-200,380,1100,0],[1200,-200,1180,1100,0],[1500,-200,1480,1100,0],[100,-200,110,1100,0],[0,950,1600,960,0]];
+const blocks=[[130,140,200,260],[410,140,360,260],[830,140,330,260],[1210,140,260,260],[130,450,200,250],[410,450,360,250],[830,450,330,250],[1210,450,260,250],[130,760,200,180],[410,760,360,180],[830,760,330,180]];
+const navMap=`<div class="tilt"><svg viewBox="0 -200 1600 1300" preserveAspectRatio="xMidYMax slice"><rect x="0" y="-200" width="1600" height="1300" fill="${C.bg}"/>
+ ${blocks.map(([x,y,w,h])=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="${C.blk}"/>`).join('')}
+ <rect x="830" y="140" width="330" height="260" rx="18" fill="${C.park}"/>
+ ${grid(navRoads)}
+ <polyline points="800,1100 800,960" stroke="#5a636e" stroke-width="22" stroke-linecap="round" fill="none"/>
+ ${route('800,960 800,420 1180,420 1180,-200',22)}
+ <g transform="translate(1000 420)"><rect x="-24" y="-24" width="48" height="48" rx="9" fill="#ff4d55" stroke="#fff" stroke-width="5"/><circle r="9" fill="#fff"/></g>
+ <text x="840" y="290" fill="${C.lbl}" font-size="34" font-family="Noto Sans Georgian,sans-serif">ვაკის პარკი</text>
+ </svg></div><div class="fade"></div>`;
+const car=`<svg class="el car" viewBox="0 0 60 60"><circle cx="30" cy="30" r="28" fill="#2f7bff" opacity=".22"/><path d="M30 8 L47 50 L30 41 L13 50Z" fill="#fff" stroke="#2f7bff" stroke-width="4" stroke-linejoin="round"/></svg>`;
+document.getElementById('nav').innerHTML=navMap+car+`
+ <div class="el man"><div class="main">${I.right}<div><div class="d">300 მ</div><div class="s">ჭავჭავაძის გამზირი</div></div></div><div class="then">შემდეგ ${I.left} 1.2 კმ</div></div>
+ <div class="el camw">${I.cam}კამერა 250 მ</div>
+ <div class="el side"><div class="card b on">${I.loc}</div><div class="card b">${I.plus}</div><div class="card b">${I.minus}</div><div class="card b on">${I.bolt}</div><div class="card b on">${I.cam}</div></div>
+ <div class="el spd"><div class="card now"><b>47</b><span>კმ/სთ</span></div><div class="lim">60</div></div>
+ <div class="el card street">რუსთაველის გამზირი</div>
+ <div class="el card eta"><div class="arr">21:34<small>ჩასვლა</small></div><div class="rest"><b>21</b> წთ · <b>12.4</b> კმ</div>
+   <div class="bt"><div>${I.snd}</div><div>${I.ovw}</div><div class="end">${I.x}დასრულება</div></div></div>`;
+
+/* overview screen: flat map, whole route */
+const ovRoads=[[0,140,1600,120,1],[0,430,1600,470,1],[0,760,1600,720,0],[700,0,740,1000,1],[1020,0,1000,1000,0],[1300,0,1360,1000,1],[1520,0,1500,1000,0],[0,290,1600,300,0],[0,600,1600,590,0],[860,0,880,1000,0],[1180,0,1200,1000,0],[560,0,580,1000,0]];
+const ovMap=`<svg class="map" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice"><rect width="1600" height="1000" fill="${C.bg}"/>
+ ${[[740,150,110,140],[890,150,110,140],[1040,480,250,100],[740,480,110,100],[890,610,110,100],[1380,150,110,140],[1380,480,110,230]].map(([x,y,w,h])=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${C.blk}"/>`).join('')}
+ <rect x="1040" y="150" width="250" height="140" rx="16" fill="${C.park}"/>
+ <path d="M-20 880 C 300 820 500 960 800 900 S 1300 820 1620 880 L1620 1020 L-20 1020Z" fill="${C.river}"/>
+ ${grid(ovRoads)}
+ ${route('720,1000 725,760 732,452 1330,465 1350,130 1600,124',18)}
+ <g transform="translate(1180 300)"><circle r="20" fill="#1f9d55" stroke="#fff" stroke-width="4"/><path d="M3 -12 L-7 3 H0 L-3 12 L7 -3 H0Z" fill="#fff"/></g>
+ <g transform="translate(1030 458)"><rect x="-18" y="-18" width="36" height="36" rx="7" fill="#ff4d55" stroke="#fff" stroke-width="4"/><circle r="7" fill="#fff"/></g>
+ <circle cx="726" cy="740" r="16" fill="#2f7bff" stroke="#fff" stroke-width="6"/>
+ <g transform="translate(1560 124)"><circle r="26" fill="#fff"/><circle r="14" fill="#e5484d"/></g>
+ <text x="1060" y="230" fill="${C.lbl}" font-size="26" font-family="Noto Sans Georgian,sans-serif">ვაკის პარკი</text>
+ <text x="900" y="960" fill="${C.lbl}" font-size="26" font-family="Noto Sans Georgian,sans-serif">მტკვარი</text></svg>`;
+document.getElementById('ovw').innerHTML=ovMap+`
+ <div class="el card ov">
+  <div class="srch">${I.srch}თბილისი მოლი</div>
+  <div class="dst">თბილისი მოლი</div>
+  <div class="adr">დავით აღმაშენებლის ხეივანი, თბილისი</div>
+  <div class="nums"><div><b>12.4</b><span>კმ</span></div><div><b>21</b><span>წთ</span></div><div><b>21:34</b><span>ჩასვლა</span></div></div>
+  <div class="opt"><div class="sel">ყველაზე სწრაფი</div><div>ფასიანი გზის გარეშე</div></div>
+  <div class="chip"><i>⚡</i>2 დამტენი მარშრუტზე</div>
+  <div class="go">${I.play}დაწყება</div>
+ </div>
+ <div class="el side"><div class="card b">${I.plus}</div><div class="card b">${I.minus}</div><div class="card b on">${I.bolt}</div><div class="card b on">${I.cam}</div></div>`;
+}
+</script>
+</body>
+</html>

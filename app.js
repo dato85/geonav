@@ -1,0 +1,380 @@
+/* GeoNav — free OSM navigation for the Tesla browser.
+   Map data © OpenStreetMap contributors (ODbL). Tiles © CARTO. Search: Nominatim. Routing: OSRM demo server.
+   Charger data: OpenStreetMap + Open Charge Map (CC BY 4.0, optional free API key). */
+(() => {
+'use strict';
+
+const GE_BBOX = [41.0, 40.0, 43.6, 46.8]; // south, west, north, east (Georgia)
+const OVERPASS = 'https://overpass-api.de/api/interpreter';
+const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
+const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
+const OCM = 'https://api.openchargemap.io/v3/poi/';
+const CAM_WARN_M = 400, OFF_ROUTE_M = 60, CHG_NEAR_ROUTE_M = 500;
+
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function toast(msg, ms = 2500) {
+  const t = $('toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.hidden = true, ms);
+}
+// Open Charge Map key: open the app once with ?ocm=YOUR_KEY and it is remembered.
+const urlKey = new URLSearchParams(location.search).get('ocm');
+if (urlKey) { store.set('ocmKey', urlKey); history.replaceState(null, '', location.pathname); }
+
+/* ---------- Icons ---------- */
+const SVG = (d, extra = '') => `<svg viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
+const MAN_ICON = {
+  right: SVG('<path d="M14 44V26a8 8 0 0 1 8-8h18"/><path d="M32 9l9 9-9 9"/>'),
+  left: SVG('<path d="M34 44V26a8 8 0 0 0-8-8H8"/><path d="M16 9l-9 9 9 9"/>'),
+  'slight right': SVG('<path d="M16 44V30l18-18"/><path d="M22 10h13v13"/>'),
+  'slight left': SVG('<path d="M32 44V30L14 12"/><path d="M26 10H13v13"/>'),
+  'sharp right': SVG('<path d="M14 6v22a8 8 0 0 0 8 8h0l16 6"/><path d="M28 44l11-2-3-11"/>', 'transform="scale(1,-1)"'),
+  'sharp left': SVG('<path d="M34 6v22a8 8 0 0 1-8 8h0L10 42"/><path d="M20 44L9 42l3-11"/>', 'transform="scale(1,-1)"'),
+  straight: SVG('<path d="M24 44V6"/><path d="M14 16L24 6l10 10"/>'),
+  uturn: SVG('<path d="M34 44V20a10 10 0 0 0-20 0v20"/><path d="M6 32l8 9 8-9"/>'),
+  roundabout: SVG('<circle cx="24" cy="22" r="9"/><path d="M24 44V31"/><path d="M31 15l9-9"/><path d="M32 6h8v8"/>'),
+  arrive: '<svg viewBox="0 0 48 48"><circle cx="24" cy="20" r="14" fill="#fff"/><circle cx="24" cy="20" r="7" fill="#e5484d"/><path d="M24 34v12" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>'
+};
+const iconFor = s => {
+  const t = s.maneuver.type, m = s.maneuver.modifier;
+  if (t === 'arrive') return MAN_ICON.arrive;
+  if (t === 'roundabout' || t === 'rotary' || t === 'roundabout turn') return MAN_ICON.roundabout;
+  return MAN_ICON[m] || MAN_ICON.straight;
+};
+const BOLT = '<svg viewBox="0 0 24 24" fill="#fff"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>';
+const CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"><rect x="2" y="7" width="15" height="11" rx="2"/><path d="M17 11l5-3v9l-5-3"/><circle cx="9.5" cy="12.5" r="2.5"/></svg>';
+const CAR = '<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="28" fill="#2f7bff" opacity=".25"/><path d="M30 8 L47 50 L30 41 L13 50Z" fill="#fff" stroke="#2f7bff" stroke-width="4" stroke-linejoin="round"/></svg>';
+
+/* ---------- Map ---------- */
+const last = store.get('lastView', { lat: 41.7151, lng: 44.8271, z: 13 }); // Tbilisi
+const map = L.map('map', { zoomControl: false }).setView([last.lat, last.lng], last.z);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  maxZoom: 20, subdomains: 'abcd',
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>'
+}).addTo(map);
+map.on('moveend', () => { const c = map.getCenter(); store.set('lastView', { lat: c.lat, lng: c.lng, z: map.getZoom() }); });
+$('zoomIn').onclick = () => map.zoomIn();
+$('zoomOut').onclick = () => map.zoomOut();
+$('fs').onclick = () => {
+  const d = document.documentElement;
+  if (!document.fullscreenElement && d.requestFullscreen) d.requestFullscreen().catch(() => toast('სრული ეკრანი აქ არ მუშაობს'));
+  else if (document.exitFullscreen) document.exitFullscreen();
+};
+
+function dist(a, b) { // metres, haversine
+  const R = 6371000, r = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+function bearing(a, b) {
+  const r = Math.PI / 180, y = Math.sin((b.lng - a.lng) * r) * Math.cos(b.lat * r);
+  const x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos((b.lng - a.lng) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+const fmtDist = m => m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' კმ' : Math.max(10, Math.round(m / 10) * 10) + ' მ';
+const fmtTime = s => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} სთ ${m} წთ` : `${m} წთ`; };
+const fmtClock = s => new Date(Date.now() + s * 1000).toLocaleTimeString('ka-GE', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+/* ---------- Live location ---------- */
+let me = null, prev = null, heading = 0, meMarker = null, follow = false, navigating = false;
+function onPos(p) {
+  prev = me;
+  me = { lat: p.coords.latitude, lng: p.coords.longitude, speed: p.coords.speed };
+  if (p.coords.heading != null && !isNaN(p.coords.heading) && (me.speed || 0) > 1) heading = p.coords.heading;
+  else if (prev && dist(prev, me) > 4) heading = bearing(prev, me);
+  if (!meMarker) meMarker = L.marker([me.lat, me.lng], { icon: L.divIcon({ className: 'car', html: CAR, iconSize: [52, 52] }), zIndexOffset: 1000, interactive: false }).addTo(map);
+  else meMarker.setLatLng([me.lat, me.lng]);
+  const el = meMarker.getElement()?.querySelector('svg'); if (el) el.style.transform = `rotate(${heading}deg)`;
+  const kmh = me.speed != null && me.speed >= 0 ? Math.round(me.speed * 3.6) : null;
+  if (kmh != null) { $('spd').hidden = false; $('speed').textContent = kmh; }
+  if (follow) map.setView([me.lat, me.lng], navigating ? Math.max(map.getZoom(), 17) : map.getZoom(), { animate: true });
+  checkCameras();
+  if (navigating) updateNav();
+}
+function setFollow(on) { follow = on; $('locate').classList.toggle('on', on); }
+$('locate').onclick = () => {
+  setFollow(!follow);
+  if (follow && me) map.setView([me.lat, me.lng], Math.max(map.getZoom(), 16));
+  else if (follow) toast('მდებარეობას ვეძებ…');
+};
+map.on('dragstart', () => setFollow(false));
+
+/* ---------- Search (Nominatim, on submit only: max 1 request per second policy) ---------- */
+let destMarker = null;
+$('searchForm').onsubmit = async e => {
+  e.preventDefault();
+  const q = $('q').value.trim(); if (!q) return;
+  $('q').blur();
+  const c = me || map.getCenter();
+  const params = new URLSearchParams({
+    q, format: 'jsonv2', limit: 8, addressdetails: 1, 'accept-language': 'ka,en', countrycodes: 'ge',
+    viewbox: `${c.lng - 0.5},${c.lat + 0.5},${c.lng + 0.5},${c.lat - 0.5}`
+  });
+  const ul = $('results'); ul.innerHTML = '<li>ვეძებ…</li>'; ul.hidden = false; $('dstBox').hidden = true;
+  try {
+    let res = await (await fetch(NOMINATIM + '?' + params)).json();
+    if (!res.length) { params.delete('countrycodes'); await new Promise(r => setTimeout(r, 1100)); res = await (await fetch(NOMINATIM + '?' + params)).json(); }
+    ul.innerHTML = res.length ? '' : '<li>ვერ მოიძებნა</li>';
+    res.forEach(r => {
+      const li = document.createElement('li');
+      const [first, ...rest] = r.display_name.split(', ');
+      const name = r.name || first, addr = rest.slice(0, 4).join(', ');
+      li.innerHTML = `${esc(name)}<small>${esc(addr)}</small>`;
+      li.onclick = () => { ul.hidden = true; setDestination(+r.lat, +r.lon, name, addr); };
+      ul.appendChild(li);
+    });
+  } catch (err) { ul.innerHTML = '<li>შეცდომა: ' + esc(err.message) + '</li>'; }
+};
+map.on('click', () => { if (!$('results').hidden && $('results').children.length) $('results').hidden = true; });
+map.on('contextmenu', e => setDestination(e.latlng.lat, e.latlng.lng, 'არჩეული წერტილი', `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`));
+
+/* ---------- Routing (OSRM) ---------- */
+let route = null, routeCasing = null, routeLine = null, dest = null, stepIdx = 0, lastReroute = 0;
+async function setDestination(lat, lng, name, addr = '') {
+  dest = { lat, lng, name };
+  destMarker && destMarker.remove();
+  destMarker = L.marker([lat, lng], { icon: L.divIcon({ className: '', html: '<div class="dest"></div>', iconSize: [40, 40] }) }).addTo(map);
+  $('dstName').textContent = name; $('dstAddr').textContent = addr;
+  $('rDist').textContent = $('rTime').textContent = $('rEta').textContent = '…';
+  $('dstBox').hidden = false; $('chgOnRoute').hidden = true;
+  if (!me) { map.setView([lat, lng], 15); toast('ველოდები GPS-ს, მერე გამოჩნდება მარშრუტი', 4000); waitForGps(); return; }
+  await calcRoute(true);
+}
+function waitForGps() {
+  const iv = setInterval(() => { if (!dest) clearInterval(iv); else if (me) { clearInterval(iv); calcRoute(true); } }, 1000);
+}
+async function calcRoute(fit) {
+  if (!me || !dest) return;
+  try {
+    const url = `${OSRM}${me.lng},${me.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true`;
+    const j = await (await fetch(url)).json();
+    if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code);
+    route = j.routes[0]; stepIdx = 0; voice.played.clear();
+    const coords = route.geometry.coordinates.map(([x, y]) => [y, x]);
+    routeCasing && routeCasing.remove(); routeLine && routeLine.remove();
+    routeCasing = L.polyline(coords, { color: '#0a2a66', weight: 14, opacity: .95, interactive: false }).addTo(map);
+    routeLine = L.polyline(coords, { color: '#2f7bff', weight: 9, opacity: 1, interactive: false }).addTo(map);
+    if (fit) fitRoute();
+    $('rDist').textContent = fmtDist(route.distance);
+    $('rTime').textContent = fmtTime(route.duration);
+    $('rEta').textContent = fmtClock(route.duration);
+    countChargersOnRoute();
+    if (navigating) updateNav();
+  } catch (err) { toast('მარშრუტი ვერ მოიძებნა: ' + err.message, 4000); }
+}
+function fitRoute() {
+  if (!routeLine) return;
+  const wide = innerWidth > 640;
+  map.fitBounds(routeLine.getBounds(), { paddingTopLeft: [wide ? 480 : 30, wide ? 40 : 300], paddingBottomRight: [100, wide ? 130 : 160] });
+}
+function clearAll() {
+  stopNav();
+  route = dest = null;
+  [routeLine, routeCasing, destMarker].forEach(l => l && l.remove());
+  routeLine = routeCasing = destMarker = null;
+  $('dstBox').hidden = true; $('q').value = '';
+}
+$('clearRoute').onclick = clearAll;
+$('startNav').onclick = () => {
+  if (!route) { toast('ჯერ მარშრუტი არ არის'); return; }
+  navigating = true; document.body.classList.add('nav');
+  $('man').hidden = $('eta').hidden = false;
+  setFollow(true); unlockAudio();
+  if (me) map.setView([me.lat, me.lng], 17);
+  updateNav();
+};
+function stopNav() {
+  navigating = false; document.body.classList.remove('nav');
+  $('man').hidden = $('eta').hidden = $('street').hidden = true;
+}
+$('endNav').onclick = () => { stopNav(); fitRoute(); };
+$('overview').onclick = () => { setFollow(false); fitRoute(); };
+
+/* ---------- Turn-by-turn ---------- */
+const MOD_KA = { left: 'მარცხნივ', right: 'მარჯვნივ', 'slight left': 'ოდნავ მარცხნივ', 'slight right': 'ოდნავ მარჯვნივ', 'sharp left': 'მკვეთრად მარცხნივ', 'sharp right': 'მკვეთრად მარჯვნივ', straight: 'პირდაპირ', uturn: 'შემობრუნება' };
+function stepLabel(s) {
+  const t = s.maneuver.type, m = s.maneuver.modifier;
+  if (t === 'arrive') return 'დანიშნულების ადგილი';
+  if (t === 'roundabout' || t === 'rotary') return `წრეზე, ${s.maneuver.exit || ''} გასასვლელი` + (s.name ? ` · ${s.name}` : '');
+  return s.name || MOD_KA[m] || 'გააგრძელეთ';
+}
+function distToRoute(p) {
+  let best = Infinity; const pts = routeLine.getLatLngs();
+  const P = map.project([p.lat, p.lng], 17);
+  for (let i = 1; i < pts.length; i++) {
+    const d = L.LineUtil.pointToSegmentDistance(P, map.project(pts[i - 1], 17), map.project(pts[i], 17));
+    if (d < best) best = d;
+  }
+  return best * 40075016 * Math.cos(p.lat * Math.PI / 180) / (256 * 2 ** 17);
+}
+function updateNav() {
+  if (!route || !me) return;
+  if (distToRoute(me) > OFF_ROUTE_M && Date.now() - lastReroute > 15000) {
+    lastReroute = Date.now(); toast('მარშრუტის გადათვლა…'); calcRoute(false); return;
+  }
+  const steps = route.legs[0].steps;
+  if (stepIdx === 0) stepIdx = 1; // step 0 is "depart"; show the first real manoeuvre
+  while (stepIdx < steps.length - 1) {
+    const [x, y] = steps[stepIdx].maneuver.location;
+    if (dist(me, { lat: y, lng: x }) < 25) { stepIdx++; } else break;
+  }
+  const next = steps[Math.min(stepIdx, steps.length - 1)];
+  const [x, y] = next.maneuver.location;
+  const d = dist(me, { lat: y, lng: x });
+  $('manIcon').innerHTML = iconFor(next);
+  $('manDist').textContent = fmtDist(d);
+  $('manRoad').textContent = stepLabel(next);
+  const after = steps[stepIdx + 1];
+  $('then').hidden = !after;
+  if (after) $('then').innerHTML = `შემდეგ ${iconFor(after)} ${esc(fmtDist(next.distance))}`;
+  const cur = steps[Math.max(0, stepIdx - 1)];
+  $('street').hidden = !cur.name; $('street').textContent = cur.name || '';
+  voice.maybeSay(stepIdx, d);
+  let rem = d, dur = d / Math.max(next.distance, 1) * next.duration;
+  for (let i = stepIdx + 1; i < steps.length; i++) { rem += steps[i].distance; dur += steps[i].duration; }
+  $('eArr').textContent = fmtClock(dur);
+  $('eMin').textContent = fmtTime(dur);
+  $('eKm').textContent = fmtDist(rem);
+  if (next.maneuver.type === 'arrive' && d < 30) { toast('მიხვედით!', 5000); clearAll(); }
+}
+
+/* ---------- Audio: beeps now; user-recorded Georgian clips go here later ---------- */
+let actx = null, muted = store.get('muted', false);
+$('mute').classList.toggle('off', muted);
+$('mute').onclick = () => { muted = !muted; store.set('muted', muted); $('mute').classList.toggle('off', muted); };
+function unlockAudio() { if (!actx) try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch {} if (actx && actx.state === 'suspended') actx.resume(); }
+document.addEventListener('pointerdown', unlockAudio, { once: true });
+function beep(times = 2, freq = 1200) {
+  if (!actx || muted) return;
+  for (let i = 0; i < times; i++) {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = freq; o.connect(g); g.connect(actx.destination);
+    const t = actx.currentTime + i * 0.3;
+    g.gain.setValueAtTime(0.4, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    o.start(t); o.stop(t + 0.25);
+  }
+}
+const voice = {
+  played: new Set(),
+  maybeSay(idx, d) {
+    for (const th of [500, 150]) {
+      const key = idx + ':' + th;
+      if (d < th && !this.played.has(key)) { this.played.add(key); beep(th === 150 ? 2 : 1, 880); }
+    }
+  }
+};
+
+/* ---------- Overpass (cached 24h) ---------- */
+async function overpass(key, q) {
+  const c = store.get(key);
+  if (c && Date.now() - c.t < 864e5) return c.d;
+  const body = `[out:json][timeout:60];(${q});out center tags;`;
+  const r = await fetch(OVERPASS, { method: 'POST', body: 'data=' + encodeURIComponent(body), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+  if (!r.ok) throw new Error('Overpass ' + r.status);
+  const d = (await r.json()).elements.map(e => ({ id: e.type + e.id, lat: e.lat ?? e.center.lat, lng: e.lon ?? e.center.lon, tags: e.tags || {} }));
+  store.set(key, { t: Date.now(), d });
+  return d;
+}
+const bb = GE_BBOX.join(',');
+
+/* ---------- Chargers: locations from OSM + Open Charge Map ---------- */
+let chargers = null, chargerLayer = null, chargersOn = store.get('chargersOn', true);
+async function loadChargers() {
+  if (chargers) return chargers;
+  const out = [];
+  try {
+    (await overpass('osm_chargers', `nwr["amenity"="charging_station"](${bb});`)).forEach(p => {
+      const t = p.tags;
+      const plugs = Object.keys(t).filter(k => /^socket:[^:]+$/.test(k)).map(k => k.slice(7).replace(/_/g, ' ')).join(', ');
+      out.push({ lat: p.lat, lng: p.lng, name: t.name || t.operator || t.brand || 'დამტენი', op: t.operator || t.brand || '', plugs, src: 'osm' });
+    });
+  } catch (e) { toast('OSM დამტენები ვერ ჩაიტვირთა'); }
+  const key = store.get('ocmKey');
+  if (key) try {
+    const c = store.get('ocm_chargers');
+    let list = c && Date.now() - c.t < 864e5 ? c.d : null;
+    if (!list) {
+      const r = await fetch(`${OCM}?output=json&countrycode=GE&maxresults=5000&compact=true&verbose=false&key=${encodeURIComponent(key)}`);
+      if (!r.ok) throw new Error('OCM ' + r.status);
+      list = (await r.json()).map(p => ({ lat: p.AddressInfo.Latitude, lng: p.AddressInfo.Longitude, name: p.AddressInfo.Title, op: '', plugs: (p.Connections || []).map(c => c.PowerKW ? c.PowerKW + ' kW' : '').filter(Boolean).join(', '), src: 'ocm' }));
+      store.set('ocm_chargers', { t: Date.now(), d: list });
+    }
+    list.forEach(p => { if (!out.some(o => dist(o, p) < 60)) out.push(p); }); // skip duplicates of OSM points
+  } catch (e) { toast('Open Charge Map ვერ ჩაიტვირთა'); }
+  return chargers = out;
+}
+async function drawChargers() {
+  chargerLayer && chargerLayer.remove(); chargerLayer = null;
+  $('toggleChargers').classList.toggle('on', chargersOn);
+  if (!chargersOn) return;
+  const pts = await loadChargers();
+  if (!chargersOn) return;
+  chargerLayer = L.layerGroup(pts.map(p => L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '', html: `<div class="chg ${p.src}">${BOLT}</div>`, iconSize: [30, 30] }) })
+    .bindPopup(`<b>${esc(p.name)}</b>${p.op && p.op !== p.name ? '<br>' + esc(p.op) : ''}${p.plugs ? '<br>🔌 ' + esc(p.plugs) : ''}<br><small style="color:#9aa3ae">${p.src === 'ocm' ? 'Open Charge Map (CC BY 4.0)' : 'OpenStreetMap'}</small><button class="btn on" data-go="${p.lat},${p.lng}" data-name="${esc(p.name)}">წასვლა</button>`))).addTo(map);
+}
+$('toggleChargers').onclick = () => { chargersOn = !chargersOn; store.set('chargersOn', chargersOn); drawChargers(); };
+async function countChargersOnRoute() {
+  if (!routeLine) return;
+  const pts = await loadChargers(), b = routeLine.getBounds().pad(0.05);
+  const n = pts.filter(p => b.contains([p.lat, p.lng]) && distToRoute(p) < CHG_NEAR_ROUTE_M).length;
+  $('chgOnRoute').hidden = !n;
+  $('chgOnRoute').innerHTML = `<i>⚡</i>${n} დამტენი მარშრუტთან`;
+}
+map.on('popupopen', e => {
+  const el = e.popup.getElement();
+  const go = el.querySelector('[data-go]');
+  if (go) go.onclick = () => { const [a, b] = go.dataset.go.split(',').map(Number); map.closePopup(); setDestination(a, b, go.dataset.name || 'დამტენი', 'დამტენი'); };
+  const del = el.querySelector('[data-delcam]');
+  if (del) del.onclick = () => { userCams = userCams.filter(c => c.id !== del.dataset.delcam); store.set('userCams', userCams); map.closePopup(); drawCams(); };
+});
+
+/* ---------- Speed cameras ---------- */
+let osmCams = [], userCams = store.get('userCams', []), camLayer = null, camsOn = store.get('camsOn', true);
+function drawCams() {
+  camLayer && camLayer.remove(); camLayer = null;
+  $('toggleCams').classList.toggle('on', camsOn);
+  if (!camsOn) return;
+  camLayer = L.layerGroup([
+    ...osmCams.map(c => L.marker([c.lat, c.lng], { icon: L.divIcon({ className: '', html: `<div class="cam">${CAM}</div>`, iconSize: [30, 30] }) }).bindPopup(`სიჩქარის კამერა${c.tags.maxspeed ? '<br>ლიმიტი: ' + esc(c.tags.maxspeed) : ''}<br><small style="color:#9aa3ae">OpenStreetMap</small>`)),
+    ...userCams.map(c => L.marker([c.lat, c.lng], { icon: L.divIcon({ className: '', html: `<div class="cam user">${CAM}</div>`, iconSize: [30, 30] }) }).bindPopup(`ჩემი დამატებული კამერა<button class="btn end" data-delcam="${esc(c.id)}">წაშლა</button>`))
+  ]).addTo(map);
+}
+async function loadCams() {
+  try { osmCams = await overpass('osm_cams', `node["highway"="speed_camera"](${bb});`); }
+  catch (err) { toast('კამერები ვერ ჩაიტვირთა'); }
+  drawCams();
+}
+$('toggleCams').onclick = () => { camsOn = !camsOn; store.set('camsOn', camsOn); drawCams(); };
+$('addCam').onclick = () => {
+  const p = me || map.getCenter();
+  userCams.push({ id: 'u' + Date.now(), lat: p.lat, lng: p.lng });
+  store.set('userCams', userCams); drawCams();
+  toast(me ? 'კამერა დაემატა შენს მდებარეობაზე' : 'კამერა დაემატა რუკის ცენტრში');
+};
+const warned = new Set();
+function checkCameras() {
+  if (!camsOn || !me) { $('camw').hidden = $('lim').hidden = true; return; }
+  let nearest = null, nd = Infinity;
+  for (const c of [...osmCams, ...userCams]) { const d = dist(me, c); if (d < nd) { nd = d; nearest = c; } }
+  if (nearest && nd < CAM_WARN_M) {
+    $('camw').hidden = false; $('camw').innerHTML = `${CAM}კამერა ${Math.round(nd / 10) * 10} მ`;
+    const lim = parseInt(nearest.tags?.maxspeed);
+    $('lim').hidden = !lim; $('lim').textContent = lim || '';
+    if (!warned.has(nearest.id)) { warned.add(nearest.id); beep(3, 1400); }
+  } else {
+    $('camw').hidden = $('lim').hidden = true;
+    if (nearest && nd > CAM_WARN_M * 2) warned.delete(nearest.id);
+  }
+}
+
+loadCams();
+drawChargers();
+if ('geolocation' in navigator) {
+  navigator.geolocation.watchPosition(onPos, e => toast('GPS: ' + e.message), { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+} else toast('GPS მიუწვდომელია');
+})();

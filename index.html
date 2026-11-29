@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>GeoNav</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map"></div>
+
+<!-- Overview panel: search + destination + start -->
+<div id="ov" class="card">
+  <form id="searchForm" autocomplete="off">
+    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+    <input id="q" type="search" placeholder="სად მიდიხარ? / Address" enterkeyhint="search">
+  </form>
+  <ul id="results" hidden></ul>
+  <div id="dstBox" hidden>
+    <div id="dstName" class="dst"></div>
+    <div id="dstAddr" class="adr"></div>
+    <div class="nums"><div><b id="rDist">–</b><span>მანძილი</span></div><div><b id="rTime">–</b><span>დრო</span></div><div><b id="rEta">–</b><span>ჩასვლა</span></div></div>
+    <div id="chgOnRoute" class="chip" hidden></div>
+    <div class="row">
+      <button class="btn go" id="startNav"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg>დაწყება</button>
+      <button class="btn sq" id="clearRoute" title="გაუქმება"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+  </div>
+</div>
+
+<!-- Manoeuvre banner (navigating) -->
+<div id="man" hidden>
+  <div class="main"><div id="manIcon"></div><div><div id="manDist" class="d"></div><div id="manRoad" class="s"></div></div></div>
+  <div id="then" class="then" hidden></div>
+</div>
+
+<div id="camw" hidden></div>
+
+<!-- Side buttons -->
+<div id="side">
+  <button class="btn rnd" id="locate" title="ჩემი მდებარეობა"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg></button>
+  <button class="btn rnd" id="zoomIn"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button class="btn rnd" id="zoomOut"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+  <button class="btn rnd" id="toggleChargers" title="დამტენები"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></button>
+  <button class="btn rnd" id="toggleCams" title="კამერები"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="2" y="7" width="15" height="11" rx="2"/><path d="M17 11l5-3v9l-5-3"/><circle cx="9.5" cy="12.5" r="2.5"/></svg></button>
+  <button class="btn rnd" id="addCam" title="კამერის დამატება აქ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><rect x="2" y="7" width="15" height="11" rx="2"/><path d="M17 11l5-3v9l-5-3"/><path d="M19 1v5M16.5 3.5h5"/></svg></button>
+  <button class="btn rnd" id="fs" title="სრული ეკრანი"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</div>
+
+<!-- Speed + limit -->
+<div id="spd" hidden><div class="now card"><b id="speed">0</b><span>კმ/სთ</span></div><div id="lim" class="lim" hidden></div></div>
+<div id="street" class="card" hidden></div>
+
+<!-- ETA bar (navigating) -->
+<div id="eta" class="card" hidden>
+  <div class="arr"><span id="eArr">–</span><small>ჩასვლა</small></div>
+  <div class="rest"><b id="eMin">–</b> · <b id="eKm">–</b></div>
+  <div class="bt">
+    <button class="btn sq" id="mute" title="ხმა"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
+    <button class="btn sq" id="overview" title="მიმოხილვა"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg></button>
+    <button class="btn end" id="endNav"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>დასრულება</button>
+  </div>
+</div>
+
+<div id="toast" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="app.js"></script>
+</body>
+</html>
