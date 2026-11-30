@@ -160,7 +160,7 @@ async function getStyle(mode) {
     filter: ['!=', ['get', 'hide_3d'], true],
     layout: { visibility: view === '3d' ? 'visible' : 'none' },
     paint: {
-      'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 8], 0, b.ext[0], 20, b.ext[1], 60, b.ext[2]],
+      'fill-extrusion-color': bldColor(mode),
       'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true,
       'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, ['coalesce', ['get', 'render_height'], 8]],
       'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0]
@@ -189,6 +189,17 @@ async function getStyle(mode) {
     : { 'sky-color': '#0a1020', 'horizon-color': '#1d2738', 'fog-color': '#161b23', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0.4 };
   src.light = { anchor: 'map', color: mode === 'day' ? '#fff6e8' : '#cfd8ff', intensity: mode === 'day' ? 0.45 : 0.4, position: [1.4, 210, 35] }; // sun from south-west: facades get real light & shade
   return src;
+}
+// Building colours like the real city: the OSM colour when it is mapped (building:colour), otherwise muted plaster/stone tones
+// (beige, off-white, grey, sand, light brown) that vary from building to building; tall towers are concrete/glass grey
+function bldColor(mode) {
+  const P = mode === 'day' ? ['#d8ccb6', '#e4dfd4', '#c9c4bb', '#cfb898', '#bdb5a8', '#d9cba9', '#b9a68c'] : ['#4a4640', '#514e48', '#45443f', '#4d463c', '#423f3a', '#4e4940', '#453d33'];
+  const tall = mode === 'day' ? '#aeb2b6' : '#474b52';
+  const h = ['coalesce', ['get', 'render_height'], 8];
+  const k = ['%', ['+', ['coalesce', ['to-number', ['id']], 0], ['floor', ['*', h, 3.7]]], P.length];
+  const pick = ['match', ['to-number', k], ...P.slice(0, -1).flatMap((c, i) => [i, c]), P[P.length - 1]];
+  const base = ['case', ['>', h, 45], tall, pick];
+  return mode === 'day' ? ['case', ['has', 'colour'], ['to-color', ['get', 'colour'], base], base] : base;
 }
 function scaleW(w, k) { // multiply a line-width value / zoom function by k
   if (typeof w === 'number') return w * k;
