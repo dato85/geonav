@@ -191,3 +191,16 @@ body.nav #spd{bottom:96px}#street{bottom:96px;font-size:18px;padding:6px 20px}
 #man .lanes i{width:40px;height:40px;border-radius:8px;display:grid;place-items:center;color:#ffffff55}
 #man .lanes i.ok{color:#fff;background:#ffffff22}
 #man .lanes svg{width:30px;height:30px}
+
+/* Turn banner: smaller and calmer colour */
+#man{width:min(340px,calc(100% - 112px));border-radius:16px}
+#man .main{background:#3b4452;gap:14px;padding:10px 16px}
+#manIcon svg{width:54px;height:54px}
+#man .d{font-size:34px}
+#man .s{font-size:16px;margin-top:3px}
+#man .then{background:#2f3742;padding:6px 16px;font-size:15px}
+#man .then svg{width:22px;height:22px}
+#man .lanes{background:#343c48;padding:6px 10px}
+#man .lanes i{width:32px;height:32px}#man .lanes svg{width:24px;height:24px}
+body.day #man .main{background:#56606f}body.day #man .then{background:#4a5361}body.day #man .lanes{background:#4f5866}
+@media (max-width:640px){#man .d{font-size:28px}#manIcon svg{width:44px;height:44px}}

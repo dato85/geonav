@@ -333,7 +333,7 @@ function onPos(p, sim) {
   }
   const kmh = me.speed != null && me.speed >= 0 ? Math.round(me.speed * 3.6) : null;
   loadLimitsAround(me, kmh);
-  roadLimit = limitNear(me, heading, (kmh || 0) > 8);
+  roadLimit = limitNear(me, heading, (kmh || 0) > 8) || tileLimit(me);
   if (kmh != null) $('speed').textContent = kmh;
   $('spd').hidden = kmh == null && !roadLimit;
   const lim = camLimit || roadLimit, over = !!(kmh && lim && kmh > lim + 3);
@@ -707,6 +707,22 @@ function isUrban(p, P) { // built-up area = many residential streets within ~400
     if (++n >= 6) break;
   }
   urbanAt = p; urbanVal = n >= 6; return urbanVal;
+}
+// Fallback with no network: road type from the map tiles under the car + Georgian legal defaults
+const TILE_HW = { motorway: 'motorway', trunk: 'trunk', primary: 'primary', secondary: 'secondary', tertiary: 'tertiary', minor: 'residential', service: 'service' };
+let tileLimAt = 0, tileLimVal = null;
+function tileLimit(p) {
+  if (Date.now() - tileLimAt < 2000) return tileLimVal; tileLimAt = Date.now();
+  try {
+    const c = map.project([p.lng, p.lat]), box = r => [[c.x - r, c.y - r], [c.x + r, c.y + r]];
+    const roads = map.queryRenderedFeatures(box(14)).filter(f => f.sourceLayer === 'transportation' && TILE_HW[f.properties.class]);
+    if (!roads.length) return tileLimVal = null;
+    const rank = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service'];
+    roads.sort((a, b) => rank.indexOf(a.properties.class) - rank.indexOf(b.properties.class));
+    const hw = TILE_HW[roads[0].properties.class];
+    const urban = map.queryRenderedFeatures(box(160)).filter(f => f.sourceLayer === 'building').length >= 8;
+    return tileLimVal = defaultLimit(hw, urban);
+  } catch { return tileLimVal = null; }
 }
 function limitNear(p, hdg, moving) {
   if (!limWays.size) return null;
