@@ -342,9 +342,11 @@ body.day #man .main{background:#56606f}body.day #man .then{background:#4a5361}bo
 #qr{background:#fff;border-radius:12px;padding:10px;width:236px;height:236px;flex:none;display:grid;place-items:center;color:#111;font-size:13px;text-align:center}
 #qr svg,#qr img{width:216px;height:216px;display:block}
 .lksteps{margin:0;padding-left:22px;font-size:17px;flex:1;min-width:200px}.lksteps li{margin:6px 0}
-.lkurl{font-family:monospace;font-size:13px;color:var(--m);word-break:break-all;user-select:text;-webkit-user-select:text}
+.lkurl{font-size:15px;line-height:1.7;color:var(--m);word-break:break-all;user-select:text;-webkit-user-select:text}
 .lkbtns{display:flex;gap:10px}.lkbtns .btn{flex:1}
 #phoneDot{position:absolute;top:-4px;right:-4px;font-style:normal;font-size:18px;background:var(--p);border-radius:50%;width:30px;height:30px;display:grid;place-items:center}
 #spd .now{position:relative}
 
 #linkPanel.ot #qr{width:300px;height:300px}#linkPanel.ot #qr svg{width:280px;height:280px}
+
+.lkurl code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:18px;color:var(--t);background:var(--s2);padding:1px 6px;border-radius:6px;letter-spacing:.06em}

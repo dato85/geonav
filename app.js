@@ -1274,7 +1274,8 @@ async function drawQr() {
   document.querySelectorAll('#lkMode button').forEach(b => b.classList.toggle('on', b.dataset.m === lkMode)); $('linkPanel').classList.toggle('ot', lkMode === 'ot');
   $('lkSteps').innerHTML = LK_STEPS[lkMode].map(t => `<li>${esc(t)}</li>`).join('');
   const url = lkMode === 'ot' ? GeoLink.otUrl(pair) : phoneUrl();
-  $('lkUrl').textContent = lkMode === 'ot' ? `ხელით (OwnTracks → ⓘ → Settings): Mode MQTT · Host broker.emqx.io · Port 8883 · TLS ჩართული · Authentication გამორთული · UserID gn${pair.id} · DeviceID phone · TrackerID GN · Secret encryption key ${pair.otk || pair.key}` : url;
+  if (lkMode === 'ot') $('lkUrl').innerHTML = 'ხელით (OwnTracks → ⓘ → Settings):<br>' + [['Mode', 'MQTT'], ['Host', 'broker.emqx.io'], ['Port', '8883'], ['Websockets', 'OFF'], ['TLS', 'ON'], ['Authentication', 'OFF'], ['UserID', 'gn' + pair.id], ['DeviceID', 'phone'], ['TrackerID', 'GN'], ['Secret encryption key', pair.otk || pair.key]].map(([k, v]) => `${k}: <code>${esc(v)}</code>`).join(' · ');
+  else $('lkUrl').textContent = url;
   try { await loadQr(); const q = qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
   catch { qrLib = null; $('qr').textContent = 'QR ვერ ჩაიტვირთა. ტელეფონში ქვემოთ მოცემული მისამართი ჩაწერე'; }
 }
