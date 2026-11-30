@@ -1271,7 +1271,7 @@ async function drawQr() {
   document.querySelectorAll('#lkMode button').forEach(b => b.classList.toggle('on', b.dataset.m === lkMode)); $('linkPanel').classList.toggle('ot', lkMode === 'ot');
   $('lkSteps').innerHTML = LK_STEPS[lkMode].map(t => `<li>${esc(t)}</li>`).join('');
   const url = lkMode === 'ot' ? GeoLink.otUrl(pair) : phoneUrl();
-  $('lkUrl').textContent = lkMode === 'ot' ? `ხელით: Mode MQTT · Host broker.emqx.io · Port 8883 · TLS ჩართული · Authentication გამორთული · Client ID gn${pair.id} · Device ID phone · Tracker ID GN · Encryption key ${pair.key} · Topic owntracks/gn${pair.id}/phone` : url;
+  $('lkUrl').textContent = lkMode === 'ot' ? `ხელით (OwnTracks → ⓘ → Settings): Mode MQTT · Host broker.emqx.io · Port 8883 · TLS ჩართული · Authentication გამორთული · UserID gn${pair.id} · DeviceID phone · TrackerID GN · Secret encryption key ${pair.key}` : url;
   try { await loadQr(); const q = qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
   catch { qrLib = null; $('qr').textContent = 'QR ვერ ჩაიტვირთა. ტელეფონში ქვემოთ მოცემული მისამართი ჩაწერე'; }
 }
