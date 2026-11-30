@@ -744,7 +744,7 @@ async function overpass(key, q) {
   const c = store.get(key);
   if (c && Date.now() - c.t < 864e5) return c.d;
   const body = `[out:json][timeout:60];(${q});out center tags;`;
-  const d = (await overpassPost(body)).elements.map(e => ({ id: e.type + e.id, lat: e.lat ?? e.center.lat, lng: e.lon ?? e.center.lon, tags: e.tags || {} }));
+  const d = (await overpassPost(body)).elements.filter(e => e.lat != null || e.center).map(e => ({ id: e.type + e.id, lat: e.lat ?? e.center.lat, lng: e.lon ?? e.center.lon, tags: e.tags || {} }));
   store.set(key, { t: Date.now(), d });
   return d;
 }
@@ -805,7 +805,7 @@ async function countChargersOnRoute() {
 /* ---------- Speed cameras ---------- */
 let osmCams = [], userCams = store.get('userCams', []), camsOn = store.get('camsOn', true);
 function drawCams() {
-  $('myCamsInfo').textContent = 'ჩემი კამერები: ' + userCams.length;
+  $('myCamsInfo').textContent = `რუკის კამერები: ${osmCams.length} · ჩემი: ${userCams.length}`;
   $('toggleCams').classList.toggle('on', camsOn);
   if (!camsOn) { setSrc('cams', FC()); return; }
   setSrc('cams', FC([
@@ -823,10 +823,13 @@ function camPopup(pr) {
   openPop([c.lng, c.lat], el);
 }
 async function loadCams() {
-  try { osmCams = await overpass('osm_cams', `node["highway"="speed_camera"](${bb});`); }
-  catch (err) { toast('კამერები ვერ ჩაიტვირთა'); }
+  try { // speed cameras + red-light/average-speed enforcement devices mapped in OSM
+    osmCams = await overpass('osm_cams2', `node["highway"="speed_camera"](${bb});node["speed_camera"](${bb});node["enforcement"~"maxspeed|traffic_signals|average_speed"](${bb});relation["type"="enforcement"](${bb});node(r:"device");`);
+    const seen = new Set(); osmCams = osmCams.filter(c => c.id[0] === 'n' && !seen.has(c.id) && seen.add(c.id));
+  } catch (err) { setTimeout(loadCams, 60000); } // server busy: try again in a minute
   drawCams();
 }
+$('camBtn').onclick = () => $('addCam').click();
 $('toggleCams').onclick = () => { camsOn = !camsOn; store.set('camsOn', camsOn); drawCams(); };
 function removeUserCam(id) {
   userCams = userCams.filter(c => c.id !== id); store.set('userCams', userCams); drawCams(); checkCameras();
@@ -851,7 +854,12 @@ const warned = new Set();
 function checkCameras() {
   if (!camsOn || !me) { $('camw').hidden = true; camLimit = null; showLimit(); return; }
   let nearest = null, nd = Infinity;
-  for (const c of [...osmCams, ...userCams]) { const d = dist(me, c); if (d < nd) { nd = d; nearest = c; } }
+  const moving = (me.speed || 0) > 4;
+  for (const c of [...osmCams, ...userCams]) {
+    const d = dist(me, c); if (d >= nd || d > CAM_WARN_M * 2) continue;
+    if (moving && d > 40) { const a = Math.abs(((bearing(me, c) - heading) % 360 + 540) % 360 - 180); if (a > 55) continue; } // only cameras ahead of you
+    nd = d; nearest = c;
+  }
   if (nearest && nd < CAM_WARN_M) {
     $('camw').hidden = false; $('camw').innerHTML = `${CAM}კამერა ${Math.round(nd / 10) * 10} მ`;
     if (userCams.includes(nearest)) {
