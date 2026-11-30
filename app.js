@@ -83,6 +83,7 @@ const map = new maplibregl.Map({
   attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, fadeDuration: 150
 });
 window.gnMap = map; // for debugging
+window.gnPos = (lat, lng, speed, hdg, acc = 5) => onPos({ coords: { latitude: lat, longitude: lng, speed, heading: hdg, accuracy: acc } }, true); // testing hook
 map.keyboard.disableRotation(); // touch: drag, pinch-zoom, two-finger rotate and tilt all work
 let lvT = 0;
 map.on('moveend', () => { clearTimeout(lvT); lvT = setTimeout(() => { const c = map.getCenter(); store.set('lastView2', { lat: c.lat, lng: c.lng, z: Math.round(map.getZoom()) }); }, 2000); });
@@ -305,7 +306,7 @@ $('compass').onclick = $('hdgTg').onclick = () => {
 };
 
 /* ---------- Live location ---------- */
-let lastSpeedWarn = 0, followedOnce = false, me = null, prev = null, heading = 0, meMarker = null, follow = false, navigating = false;
+let lastSpeedWarn = 0, offLine = false, lastSeg = 0, followedOnce = false, me = null, prev = null, heading = 0, meMarker = null, follow = false, navigating = false;
 function onPos(p, sim) {
   if (demo && !sim) return; // ignore real GPS while the demo drive runs
   prev = me;
@@ -313,13 +314,18 @@ function onPos(p, sim) {
   if ((me.speed == null || isNaN(me.speed)) && prev) { // some browsers give no speed: work it out from the last two fixes
     const dt = (me.t - prev.t) / 1000; me.speed = dt > 0.4 && dt < 10 ? dist(prev, me) / dt : prev.speed;
   }
-  if (p.coords.heading != null && !isNaN(p.coords.heading) && (me.speed || 0) > 1) heading = p.coords.heading;
-  else if (prev && dist(prev, me) > 4) heading = bearing(prev, me);
-  // snap to the blue route line while navigating
+  // course over ground: GPS heading when moving, else from the last fixes; standing still keeps the old heading
+  let course = null;
+  if (p.coords.heading != null && !isNaN(p.coords.heading) && (me.speed || 0) > 1.5) course = p.coords.heading;
+  else if (prev && dist(prev, me) > 6) course = bearing(prev, me);
+  if (course != null) heading = (lerpAng(heading, course, (me.speed || 0) > 4 ? 0.7 : 0.4) % 360 + 360) % 360; // smooth out GPS wobble
+  // snap to the blue route line while navigating, with hysteresis: once you leave the line, stay unsnapped until clearly back on it
   if (navigating && route) {
     const sn = snapToRoute(me);
     me.off = sn.d;
-    if (sn.d < SNAP_M) { me.lat = sn.lat; me.lng = sn.lng; heading = sn.bearing; doneFrac = sn.frac; }
+    const agree = course == null || Math.abs(((sn.bearing - course) % 360 + 540) % 360 - 180) < 50; // driving along the line, not across it
+    if (offLine ? sn.d < 12 && agree : sn.d > SNAP_M) offLine = !offLine;
+    if (!offLine) { me.lat = sn.lat; me.lng = sn.lng; heading = sn.bearing; doneFrac = sn.frac; lastSeg = sn.seg; }
   }
   if (!meMarker) {
     const el = document.createElement('div'); el.className = 'car'; el.innerHTML = carSvg();
@@ -477,7 +483,7 @@ let route = null, dest = null, stepIdx = 0, lastReroute = 0, offCount = 0, routi
 // A building's main entrance (OSM entrance=main/yes) near the found point, so the route ends at the door, not the back street
 async function findEntrance(lat, lng) {
   const q = `[out:json][timeout:6];node(around:90,${lat.toFixed(6)},${lng.toFixed(6)})["entrance"~"^(main|yes|home)$"];out;`;
-  const js = await Promise.race([overpassPost(q), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000))]);
+  const js = await Promise.race([overpassPost(q), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000))]);
   const rank = e => (e.tags.entrance === 'main' ? 0 : 1) * 1000 + dist({ lat, lng }, { lat: e.lat, lng: e.lon });
   const best = js.elements.filter(e => e.lat != null && e.tags && e.tags.entrance).sort((a, b) => rank(a) - rank(b))[0];
   return best ? { lat: best.lat, lng: best.lon, main: best.tags.entrance === 'main' } : null;
@@ -495,13 +501,11 @@ async function setDestination(lat, lng, name, addr = '', exact = false) {
     });
   } else destMarker.setLngLat([lng, lat]);
   const tok = ++destTok;
-  if (!exact) {
-    try {
-      const e = await findEntrance(lat, lng);
-      if (e && tok === destTok) { dest = { lat: e.lat, lng: e.lng, name }; destMarker.setLngLat([e.lng, e.lat]); toast(e.main ? 'მარშრუტი მთავარ შესასვლელამდე' : 'მარშრუტი შესასვლელამდე'); }
-    } catch {}
-    if (tok !== destTok) return;
-  }
+  if (!exact) findEntrance(lat, lng).then(e => { // in the background: if the building has a mapped entrance, re-route to the door
+    if (!e || tok !== destTok || !me || dist(e, { lat, lng }) < 20) return;
+    dest = { lat: e.lat, lng: e.lng, name }; destMarker.setLngLat([e.lng, e.lat]);
+    toast(e.main ? 'მარშრუტი მთავარ შესასვლელამდე' : 'მარშრუტი შესასვლელამდე'); calcRoute(false);
+  }).catch(() => {});
   if (dragHint < 3) { dragHint++; store.set('dragHint', dragHint); setTimeout(() => toast('წითელი ნიშნული შეგიძლია გადაათრიო ზუსტ ადგილზე', 4000), 2600); }
   $('dstName').textContent = name; $('dstAddr').textContent = addr;
   $('rDist').textContent = $('rTime').textContent = $('rEta').textContent = '…';
@@ -520,14 +524,15 @@ async function calcRoute(fit, reroute) {
   try {
     // when driving, start the new route in the direction you are already going (no U-turn suggestions)
     const brg = navigating && (me.speed || 0) > 2 ? `&bearings=${Math.round(heading) % 360},60;` : '';
-    const url = `${OSRM}${me.lng},${me.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true&alternatives=3${brg}`;
+    const url = `${OSRM}${me.lng},${me.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true&alternatives=${reroute ? 'false' : '3'}${brg}`;
     if (reroute) toast('ახალ გზას ვეძებ…', 1500);
+    if (reroute) { setSrc('alts', FC()); setSrc('altlbl', FC()); }
     const j = await (await fetch(url, { signal: ac.signal })).json();
     if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code);
     routes = j.routes;
     selectRoute(0, fit);
     if (reroute) { toast('მარშრუტი გადაითვალა', 3000); say(['reroute'], 2); }
-    if (routes.length < 3) addViaAlts(routes[0], brg); // OSRM often gives no alternatives: look for more in the background
+    if (!reroute && routes.length < 3) setTimeout(() => addViaAlts(routes[0], brg), 300); // OSRM often gives no alternatives: look for more in the background
   } catch (err) { toast('მარშრუტი ვერ მოიძებნა: ' + (err.name === 'AbortError' ? 'ინტერნეტი ნელია' : err.message), 4000); if (reroute) lastReroute = Date.now() - 3000; }
   finally { clearTimeout(to); routing = false; }
 }
@@ -579,7 +584,7 @@ function drawAlts() {
   $('alts').querySelectorAll('button').forEach(b => b.onclick = () => selectRoute(+b.dataset.k, false));
 }
 function selectRoute(idx, fit) {
-  route = routes[idx]; stepIdx = 0; voice.played.clear(); doneFrac = 0; setDone(0); anim.fFrom = anim.fTo = 0;
+  route = routes[idx]; stepIdx = 0; lastSeg = 0; offLine = false; voice.played.clear(); doneFrac = 0; setDone(0); anim.fFrom = anim.fTo = 0;
   drawAlts();
   setSrc('route', FC([{ type: 'Feature', properties: {}, geometry: route.geometry }]));
   // The car route ends on the nearest drivable road; a dotted line shows the last bit to your pin (yard, private lane…)
@@ -739,10 +744,10 @@ function routePts() {
 function snapToRoute(p) {
   const pts = routePts(), P = proj(p.lat, p.lng);
   let best = Infinity, bp = pts[0], bi = 1;
-  for (let i = 1; i < pts.length; i++) {
-    const c = closestOnSeg(P, pts[i - 1], pts[i]), d = pdist(P, c);
-    if (d < best) { best = d; bp = c; bi = i; }
-  }
+  const lo = Math.max(1, lastSeg - 3), hi = Math.min(pts.length, lastSeg + 80); // look near where we were, not across the whole route
+  const scan = (a, b) => { for (let i = a; i < b; i++) { const c = closestOnSeg(P, pts[i - 1], pts[i]), d = pdist(P, c); if (d < best) { best = d; bp = c; bi = i; } } };
+  scan(lo, hi);
+  if (best * pxToM(p.lat) > 60) scan(1, pts.length); // far from where we were: search the whole route
   const ll = unproj(bp), a = unproj(pts[bi - 1]), b = unproj(pts[Math.min(bi, pts.length - 1)]);
   const cum = projCache.cum, tot = cum[cum.length - 1] || 1;
   return { lat: ll.lat, lng: ll.lng, d: best * pxToM(p.lat), bearing: bearing(a, b), seg: bi - 1, frac: (cum[bi - 1] + pdist(pts[bi - 1], bp)) / tot };
@@ -757,7 +762,7 @@ function updateNav() {
   if (!route || !me) return;
   if (Date.now() - lastLayerRedraw > 60000) { lastLayerRedraw = Date.now(); drawChargers(); drawCams(); }
   const off = me.off ?? distToRoute(me);
-  offCount = off > OFF_ROUTE_M && me.acc < 50 ? offCount + 1 : 0; // 2 fixes in a row off the line (~2 s) = you turned off
+  offCount = (off > OFF_ROUTE_M || (offLine && off > 20)) && me.acc < 50 ? offCount + 1 : 0; // 2 fixes in a row off the line (~2 s) = you turned off
   if (offCount >= 2 && !routing && Date.now() - lastReroute > 5000) {
     lastReroute = Date.now(); offCount = 0; calcRoute(false, true); return;
   }
