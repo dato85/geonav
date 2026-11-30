@@ -1235,6 +1235,7 @@ setTimeout(() => wxLoad(), 2500);
 setInterval(() => wxLoad(), 60e3);
 
 /* ---------- Phone GPS: the phone sends its (better) GPS to this screen, encrypted; car GPS is the fallback ---------- */
+let otInfo = '', otInfoT = 0;
 let pair = store.get('pair', null), phoneRx = null, otRx = null, phoneAt = 0, phoneOn = false, phoneSrc = 'web', lkMode = store.get('lkMode', 'web');
 const phoneUrl = () => location.origin + location.pathname.replace(/[^/]*$/, '') + 'phone.html#' + pair.id + '.' + pair.key;
 async function phoneStart() {
@@ -1248,7 +1249,7 @@ async function phoneStart() {
   };
   phoneRx = await GeoLink.receiver(pair, fix('web'), linkStatus);
   if (!window.nacl) await new Promise(ok => { const sc = document.createElement('script'); sc.src = 'vendor/nacl-fast.min.js'; sc.onload = sc.onerror = ok; document.head.appendChild(sc); });
-  if (pair && !otRx) otRx = GeoLink.receiverOT(pair, fix('ot'), linkStatus);
+  if (pair && !otRx) otRx = GeoLink.receiverOT(pair, fix('ot'), linkStatus, k => { otInfo = k; otInfoT = Date.now(); linkStatus(); });
 }
 const phoneFresh = () => Date.now() - phoneAt < (phoneSrc === 'ot' ? 2500 : 4000);
 function phoneStop() { if (phoneRx) phoneRx.close(); if (otRx) otRx.close(); phoneRx = otRx = null; phoneOn = false; phoneAt = 0; $('phoneDot').hidden = true; }
@@ -1256,6 +1257,8 @@ setInterval(() => { if (phoneOn && Date.now() - phoneAt > (phoneSrc === 'ot' ? 1
 function linkStatus() {
   if ($('linkPanel').hidden) return;
   const up = (phoneRx ? phoneRx.up() : 0) + (otRx ? otRx.up() : 0);
+  const OTI = { badkey: '⚠ OwnTracks-იდან შეტყობინება მოვიდა, მაგრამ დაშიფვრის გასაღები არ ემთხვევა. Secret encryption key ზუსტად გადაწერე', plain: '⚠ OwnTracks დაკავშირებულია, მაგრამ დაშიფვრის გარეშე. ჩაწერე Secret encryption key', stale: '⚠ OwnTracks-იდან ძველი მდებარეობა მოვიდა. ტელეფონის საათი შეამოწმე', nonacl: '⚠ დაშიფვრის მოდული ვერ ჩაიტვირთა, გვერდი განაახლე' };
+  if (otInfo && OTI[otInfo] && Date.now() - otInfoT < 60000) { $('lkSt').textContent = OTI[otInfo]; return; }
   $('lkSt').textContent = phoneOn ? `✓ ტელეფონი დაკავშირებულია · სიზუსტე ${me && me.acc ? Math.round(me.acc) + ' მ' : '–'}`
     : !pair ? 'გამორთულია' : up ? 'ტელეფონს ველოდები…' : 'ინტერნეტს ვუკავშირდები…';
 }
@@ -1271,7 +1274,7 @@ async function drawQr() {
   document.querySelectorAll('#lkMode button').forEach(b => b.classList.toggle('on', b.dataset.m === lkMode)); $('linkPanel').classList.toggle('ot', lkMode === 'ot');
   $('lkSteps').innerHTML = LK_STEPS[lkMode].map(t => `<li>${esc(t)}</li>`).join('');
   const url = lkMode === 'ot' ? GeoLink.otUrl(pair) : phoneUrl();
-  $('lkUrl').textContent = lkMode === 'ot' ? `ხელით (OwnTracks → ⓘ → Settings): Mode MQTT · Host broker.emqx.io · Port 8883 · TLS ჩართული · Authentication გამორთული · UserID gn${pair.id} · DeviceID phone · TrackerID GN · Secret encryption key ${pair.key}` : url;
+  $('lkUrl').textContent = lkMode === 'ot' ? `ხელით (OwnTracks → ⓘ → Settings): Mode MQTT · Host broker.emqx.io · Port 8883 · TLS ჩართული · Authentication გამორთული · UserID gn${pair.id} · DeviceID phone · TrackerID GN · Secret encryption key ${pair.otk || pair.key}` : url;
   try { await loadQr(); const q = qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
   catch { qrLib = null; $('qr').textContent = 'QR ვერ ჩაიტვირთა. ტელეფონში ქვემოთ მოცემული მისამართი ჩაწერე'; }
 }

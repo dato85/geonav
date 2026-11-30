@@ -16,7 +16,8 @@ window.GeoLink = (() => {
     dec: s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0))
   };
   function rnd(n) { return crypto.getRandomValues(new Uint8Array(n)); }
-  function newPair() { return { id: b64u.enc(rnd(9)), key: b64u.enc(rnd(16)) }; }
+  const easy = n => { const A = 'abcdefghijkmnpqrstuvwxyz23456789'; return Array.from(rnd(n), b => A[b & 31]).join(''); }; // no 0/O, 1/l/I: easy to type
+  function newPair() { return { id: easy(10), key: b64u.enc(rnd(16)), otk: easy(16) }; }
   async function keyOf(k) { return crypto.subtle.importKey('raw', b64u.dec(k), 'AES-GCM', false, ['encrypt', 'decrypt']); }
 
   class Conn {
@@ -95,22 +96,24 @@ window.GeoLink = (() => {
   function otConfig(pair) {
     return { _type: 'configuration', mode: 0, host: OT_HOST, port: 8883, tls: true, auth: false,
       clientId: 'gn' + pair.id, deviceId: 'phone', tid: 'GN', pubTopicBase: 'owntracks/gn' + pair.id + '/phone',
-      encryptionKey: pair.key, monitoring: 2, locatorInterval: 1, moveModeLocatorInterval: 1, locatorDisplacement: 0 };
+      encryptionKey: pair.otk || pair.key, monitoring: 2, locatorInterval: 1, moveModeLocatorInterval: 1, locatorDisplacement: 0 };
   }
   const otUrl = pair => 'owntracks:///config?inline=' + btoa(JSON.stringify(otConfig(pair)));
-  function receiverOT(pair, onFix, onState) {
-    const key = new Uint8Array(32); key.set(te.encode(pair.key).slice(0, 32));
+  function receiverOT(pair, onFix, onState, onInfo) {
+    const key = new Uint8Array(32); key.set(te.encode(pair.otk || pair.key).slice(0, 32));
+    const info = k => onInfo && onInfo(k);
     let lastKey = '';
     const got = m => {
       try {
         let o = JSON.parse(td.decode(m));
         if (o._type === 'encrypted' && window.nacl) {
           const raw = Uint8Array.from(atob(o.data), c => c.charCodeAt(0));
-          const pt = nacl.secretbox.open(raw.slice(24), raw.slice(0, 24), key); if (!pt) return;
-          o = JSON.parse(td.decode(pt));
-        } else if (o._type === 'encrypted') return;
-        if (o._type !== 'location' || typeof o.lat !== 'number') return;
-        if (o.tst && Math.abs(Date.now() / 1000 - o.tst) > 20) return; // stale (queued while offline)
+          const pt = nacl.secretbox.open(raw.slice(24), raw.slice(0, 24), key); if (!pt) return info('badkey');
+          o = JSON.parse(td.decode(pt)); o.__enc = 1;
+        } else if (o._type === 'encrypted') return info('nonacl');
+        if (o._type !== 'location' || typeof o.lat !== 'number') return info('other:' + o._type);
+        if (o.tst && Math.abs(Date.now() / 1000 - o.tst) > 120) return info('stale');
+        info(o.__enc ? 'ok' : 'plain');
         const k = o.tst + ',' + o.lat + ',' + o.lon; if (k === lastKey) return; lastKey = k;
         onFix({ la: o.lat, ln: o.lon, ac: o.acc, sp: o.vel != null ? o.vel / 3.6 : null, hd: o.cog });
       } catch {}
