@@ -103,8 +103,8 @@ const STYLE_URL = { day: 'https://tiles.openfreemap.org/styles/liberty', night: 
 const styleCache = {};
 const NAME = ['coalesce', ['get', 'name:ka'], ['get', 'name'], ['get', 'name:latin']];
 const BLD = {
-  day: { fill: '#dcd5c9', line: '#a0958444', ext: ['#e9e3d8', '#d3c9b9', '#b3bccb'] },
-  night: { fill: '#2b313b', line: '#56617a', ext: ['#3b4352', '#4b5670', '#62729a'] }
+  day: { fill: '#dcd5c9', line: '#a0958444', ext: ['#f1ece3', '#ddd4c5', '#b7c3d6'] },
+  night: { fill: '#2b313b', line: '#56617a', ext: ['#454e60', '#58647f', '#7385ae'] }
 };
 async function getStyle(mode) {
   if (!styleCache.liberty) styleCache.liberty = await (await fetch(STYLE_URL.day)).json();
@@ -152,7 +152,7 @@ async function getStyle(mode) {
     layout: { visibility: view === '3d' ? 'visible' : 'none' },
     paint: {
       'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 8], 0, b.ext[0], 20, b.ext[1], 60, b.ext[2]],
-      'fill-extrusion-opacity': 0.95, 'fill-extrusion-vertical-gradient': true,
+      'fill-extrusion-opacity': 1, 'fill-extrusion-vertical-gradient': true,
       'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, ['coalesce', ['get', 'render_height'], 8]],
       'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0]
     }
@@ -166,7 +166,7 @@ async function getStyle(mode) {
   src.sky = mode === 'day'
     ? { 'sky-color': '#8fb8e0', 'horizon-color': '#dde6ee', 'fog-color': '#e4e1da', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0.6 }
     : { 'sky-color': '#0a1020', 'horizon-color': '#1d2738', 'fog-color': '#161b23', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0.4 };
-  src.light = { anchor: 'viewport', color: '#ffffff', intensity: mode === 'day' ? 0.35 : 0.25, position: [1.2, 200, 35] };
+  src.light = { anchor: 'map', color: mode === 'day' ? '#fff6e8' : '#cfd8ff', intensity: mode === 'day' ? 0.45 : 0.4, position: [1.4, 210, 35] }; // sun from south-west: facades get real light & shade
   return src;
 }
 function scaleW(w, k) { // multiply a line-width value / zoom function by k
@@ -211,7 +211,7 @@ function addOurLayers() {
     paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 5, 14, 9, 18, 12], 'circle-color': ['get', 'col'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
   map.addLayer({ id: 'cams', type: 'circle', source: 'cams',
     paint: { 'circle-radius': ['case', ['get', 'user'], 11, 8], 'circle-color': ['case', ['get', 'user'], '#f59e0b', '#ff4d55'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
-  applyMapB(); applyPoiVis();
+  applyMapB(); applyPoiVis(); applyBldVis();
 }
 function dist(a, b) { // metres, haversine
   const R = 6371000, r = Math.PI / 180;
@@ -232,7 +232,7 @@ const fmtClock = s => new Date(Date.now() + s * 1000).toLocaleTimeString('ka-GE'
 /* ---------- Smooth movement: glide arrow + map between GPS fixes ---------- */
 const anim = { from: null, to: null, t0: 0, dur: 1000, lastFix: 0, raf: 0, lastFrame: 0, cur: null, fFrom: 0, fTo: 0, lastGrad: 0 };
 const lerpAng = (a, b, k) => a + ((((b - a) % 360) + 540) % 360 - 180) * k;
-function navZoom(kmh) { return (kmh == null ? 16.5 : kmh < 35 ? 17.3 : kmh < 70 ? 16.8 : kmh < 100 ? 16.3 : 15.8) + zoomBias; }
+function navZoom(kmh) { return (kmh == null ? 16.5 : kmh < 35 ? 17.3 : kmh < 70 ? 16.8 : kmh < 100 ? 16.3 : 15.8) + zoomBias + (view === '3d' ? 0.4 : 0); }
 let pitchTarget = 0, doneFrac = 0, shownFrac = 0;
 // Already-driven part of the route turns grey (line-gradient over the route's length)
 const routeGrad = f => ['step', ['line-progress'], '#7d8796', Math.max(1e-6, f), '#2f7bff'];
@@ -305,7 +305,7 @@ function onPos(p, sim) {
   }
   if (!meMarker) {
     const el = document.createElement('div'); el.className = 'car'; el.innerHTML = carSvg();
-    meMarker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat([me.lng, me.lat]).addTo(map);
+    meMarker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'viewport' }).setLngLat([me.lng, me.lat]).addTo(map);
   }
   const kmh = me.speed != null && me.speed >= 0 ? Math.round(me.speed * 3.6) : null;
   loadLimitsAround(me, kmh);
@@ -321,7 +321,7 @@ function onPos(p, sim) {
 function setFollow(on) {
   if (on && !follow) followedOnce = false;
   follow = on; $('locate').classList.toggle('on', on);
-  map.setPadding(on && navigating ? { top: Math.round(innerHeight * 0.38), bottom: 0, left: 0, right: 0 } : { top: 0, bottom: 0, left: 0, right: 0 });
+  map.setPadding(on && navigating ? { top: Math.round(innerHeight * (view === '3d' ? 0.48 : 0.38)), bottom: 0, left: 0, right: 0 } : { top: 0, bottom: 0, left: 0, right: 0 });
   applyPitch();
 }
 $('locate').onclick = () => {
@@ -936,9 +936,14 @@ function checkCameras() {
 
 /* ---------- 2D / 3D ---------- */
 let view = store.get('view', '2d');
+function applyBldVis() { // 3D: solid buildings only (flat footprints off, no flicker at the base)
+  if (!map.getLayer('bld-3d')) return;
+  map.setLayoutProperty('bld-3d', 'visibility', view === '3d' ? 'visible' : 'none');
+  for (const id of ['building', 'bld-line']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', view === '3d' ? 'none' : 'visible');
+}
 function applyPitch() {
-  pitchTarget = view === '3d' && follow ? 55 : 0;
-  if (map.getLayer('bld-3d')) map.setLayoutProperty('bld-3d', 'visibility', view === '3d' ? 'visible' : 'none');
+  pitchTarget = view === '3d' && follow ? 60 : 0;
+  applyBldVis();
   if (!anim.raf && Math.abs(map.getPitch() - pitchTarget) > 0.5) map.easeTo({ pitch: pitchTarget, duration: 500 });
 }
 function setView3d(v) {
@@ -946,8 +951,8 @@ function setView3d(v) {
   $('view3d').textContent = v === '3d' ? '2D' : '3D';
   $('view3d').title = v === '3d' ? 'ბრტყელი ხედი' : '3D ხედი';
   document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
-  if (v === '3d' && !follow && me) { setFollow(true); map.easeTo({ center: [me.lng, me.lat], zoom: Math.max(map.getZoom(), 16), pitch: 55 }); }
-  applyPitch();
+  if (v === '3d' && !follow && me) { setFollow(true); map.easeTo({ center: [me.lng, me.lat], zoom: Math.max(map.getZoom(), 16), pitch: 60 }); }
+  if (navigating && follow) setFollow(true); else applyPitch();
 }
 $('view3d').onclick = () => setView3d(view === '3d' ? '2d' : '3d');
 document.querySelectorAll('#viewSeg button').forEach(b => b.onclick = () => setView3d(b.dataset.v));
