@@ -215,8 +215,9 @@ function addOurLayers() {
   map.addLayer({ id: 'chg', type: 'symbol', source: 'chg',
     layout: { 'icon-image': ['case', ['==', ['get', 'col'], '#0f7a8a'], 'chg-ocm', 'chg-osm'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.45, 13, 0.7, 17, 0.95],
       'icon-allow-overlap': true, 'icon-ignore-placement': true } });
-  map.addLayer({ id: 'cams', type: 'circle', source: 'cams',
-    paint: { 'circle-radius': ['case', ['get', 'user'], 11, 8], 'circle-color': ['case', ['get', 'user'], '#f59e0b', '#ff4d55'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+  map.addLayer({ id: 'cams', type: 'symbol', source: 'cams',
+    layout: { 'icon-image': ['case', ['get', 'user'], 'cam-user', 'cam-osm'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.45, 13, 0.7, 17, 0.95],
+      'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   applyMapB(); applyPoiVis(); applyBldVis();
 }
 function dist(a, b) { // metres, haversine
@@ -258,7 +259,19 @@ function chargerIcon(bg) {
   g.fillStyle = '#fff'; g.beginPath(); g.moveTo(35, 9); g.lineTo(17, 34); g.lineTo(29, 34); g.lineTo(26, 51); g.lineTo(46, 24); g.lineTo(33, 24); g.closePath(); g.fill();
   return g.getImageData(0, 0, S, S);
 }
+function cameraIcon(bg) { // rounded tile with a white camera
+  const S = 64, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  const rr = (x, y, w, h, r) => { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); };
+  g.fillStyle = 'rgba(0,0,0,.35)'; rr(4, 6, 56, 56, 14); g.fill();
+  g.fillStyle = bg; g.strokeStyle = '#fff'; g.lineWidth = 5; rr(5, 3, 54, 54, 13); g.fill(); g.stroke();
+  g.fillStyle = '#fff'; rr(12, 19, 28, 22, 5); g.fill();                         // body
+  g.beginPath(); g.moveTo(40, 26); g.lineTo(52, 19); g.lineTo(52, 41); g.lineTo(40, 34); g.closePath(); g.fill(); // lens cone
+  g.fillStyle = bg; g.beginPath(); g.arc(26, 30, 6, 0, Math.PI * 2); g.fill();     // lens
+  return g.getImageData(0, 0, S, S);
+}
 function addChargerIcons() {
+  if (!map.hasImage('cam-osm')) map.addImage('cam-osm', cameraIcon('#e5484d'), { pixelRatio: 2 });
+  if (!map.hasImage('cam-user')) map.addImage('cam-user', cameraIcon('#f08c00'), { pixelRatio: 2 });
   if (!map.hasImage('chg-osm')) map.addImage('chg-osm', chargerIcon('#16a34a'), { pixelRatio: 2 });
   if (!map.hasImage('chg-ocm')) map.addImage('chg-ocm', chargerIcon('#0f7a8a'), { pixelRatio: 2 });
 }
