@@ -168,29 +168,44 @@ async function fromText(t) {
   if (sl) { unshort(sl[0]); return true; }
   return false;
 }
-// Google's short links (maps.app.goo.gl) can't be opened from a web page directly (no CORS), so a public relay follows the redirect.
-// The relay only sees this link, nothing else. The final address (or Google's consent page around it) carries @lat,lng.
+// Google's short links (maps.app.goo.gl) can't be opened from a web page directly (no CORS), so a public service follows the redirect.
+// It only sees this link. The final address has either @lat,lng / !3d!4d, or q=<name, address>, which we then look up.
 let unN = 0;
+const finalUrl = async u => {
+  const tries = [
+    async () => { const j = await (await fetch('https://unshorten.me/json/' + u)).json(); return j.success && j.resolved_url; },
+    async () => { const t = await (await fetch('https://r.jina.ai/' + u)).text(); const m = t.match(/Final URL:\s*(\S+)/); return m && m[1]; }
+  ];
+  const out = [];
+  for (const f of tries) {
+    try { const r = await Promise.race([f(), new Promise((_, no) => setTimeout(no, 8000))]); if (r) { out.push(r); let x = r; for (let i = 0; i < 3; i++) try { x = decodeURIComponent(x); } catch {} if (parseLoc(x, true)) return out; } } catch {}
+  }
+  return out;
+};
+async function geocode(q) {
+  try { const c = here ? `&lat=${here.lat.toFixed(4)}&lon=${here.lng.toFixed(4)}` : '&lat=41.7151&lon=44.8271';
+    const js = await (await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=1${c}&bbox=40.0,41.0,46.8,43.6`)).json();
+    const f = js.features[0]; if (!f) return null; const [lng, lat] = f.geometry.coordinates; return { lat, lng };
+  } catch { return null; }
+}
 async function unshort(u) {
   const my = ++unN; $('res').hidden = true; $('pick').hidden = true; $('dMsg').textContent = 'ბმულს ვხსნი…';
-  const tries = [
-    async () => { const j = await (await fetch('https://api.allorigins.win/get?url=' + encodeURIComponent(u))).json(); return [j.status && j.status.url, j.contents]; },
-    async () => [await (await fetch('https://api.codetabs.com/v1/proxy/?quest=' + encodeURIComponent(u))).text()],
-    async () => [await (await fetch('https://corsproxy.io/?url=' + encodeURIComponent(u))).text()]
-  ];
-  for (const f of tries) {
-    try {
-      const got = await Promise.race([f(), new Promise((_, no) => setTimeout(no, 9000))]);
+  const urls = await finalUrl(u.replace(/\?.*$/, ''));
+  if (my !== unN) return;
+  const dec = urls.map(x => { for (let i = 0; i < 3; i++) try { x = decodeURIComponent(x.replace(/\+/g, ' ')); } catch {} return x; }).sort((a, b) => !!parseLoc(b, true) - !!parseLoc(a, true));
+  for (const x of dec) {
+    const ll = parseLoc(x, true), m = x.match(/[?&]q=([^&]+)/), q = m && m[1].trim();
+    const name = (nameOf(x) || (q && !/^-?\d/.test(q) ? q.split(',')[0] : '')).trim().slice(0, 80);
+    const addr = q && q.includes(',') ? q.split(',').slice(1).join(',').trim() : '';
+    if (ll) { $('dMsg').textContent = ''; showPick({ ...ll, name: name || 'მონიშნული ადგილი', addr, x: 1 }); return; }
+    if (q) { // only "Name, street, city": look it up
+      const g = await geocode(q) || (addr && await geocode(addr)) || await geocode(name);
       if (my !== unN) return;
-      for (let [k, txt] of got.entries()) {
-        if (!txt) continue; const isUrl = k === 0 && got.length > 1; txt = String(txt).replace(/\\u003d/g, '=').replace(/\\u0026/g, '&').replace(/&amp;/g, '&');
-        const ll = parseLoc(txt, !isUrl) || (m => m && okLL(+m[1], +m[2]) ? { lat: +m[1], lng: +m[2] } : null)(txt.match(/center=(-?\d+\.\d+)%2C(-?\d+\.\d+)/) || txt.match(/\[null,null,(-?\d+\.\d+),(-?\d+\.\d+)\]/));
-        if (ll) { $('dMsg').textContent = ''; const n = isUrl || txt.length < 2000 ? nameOf(txt) : ''; showPick({ ...ll, name: n || 'მონიშნული ადგილი', addr: '', x: 1 });
-          if (!n) { const r = await rev(ll.lat, ll.lng); if (pick && pick.lat === ll.lat && r.name) { pick.name = r.name; pick.addr = r.addr; showPick(pick); } } return; }
-      }
-    } catch {}
+      if (g) { $('dMsg').textContent = ''; showPick({ ...g, name: name || q, addr }); return; }
+      $('dq').value = name || q; $('dMsg').textContent = ''; return search(name || q, addr);
+    }
   }
-  if (my === unN) $('dMsg').textContent = 'ბმული ვერ გავხსენი. Google Maps-ში ადგილზე დააჭირე და ზემოთ კოორდინატები (მაგ. 41.71, 44.79) დააკოპირე, ან სახელი ჩაწერე.';
+  if (my === unN) $('dMsg').textContent = 'ბმული ვერ გავხსენი. ადგილის სახელი ჩაწერე, ან Google Maps-ში ადგილს დააჭირე და კოორდინატები (მაგ. 41.71, 44.79) დააკოპირე.';
 }
 async function search(q, alt) {
   const my = ++sN; $('pick').hidden = true;
