@@ -352,3 +352,5 @@ body.day #man .main{background:#56606f}body.day #man .then{background:#4a5361}bo
 .lkurl code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:18px;color:var(--t);background:var(--s2);padding:1px 6px;border-radius:6px;letter-spacing:.06em}
 
 .lkalt{background:none;border:0;color:var(--m);font:inherit;font-size:14px;text-decoration:underline;text-align:left;padding:4px 0;cursor:pointer}
+
+#chgUl li.cnt{background:none;color:var(--m);font-size:16px;min-height:0;padding:2px 4px;cursor:default}#chgUl li.cnt b{color:var(--t)}

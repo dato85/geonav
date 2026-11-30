@@ -1028,9 +1028,11 @@ async function openChgList() {
   document.querySelectorAll('#chgR button').forEach(b => b.classList.toggle('on', +b.dataset.r === chgR));
   const ul = $('chgUl'); ul.innerHTML = '<li class="empty">ვეძებ…</li>';
   const pts = await loadChargers(), from = me || map.getCenter();
-  const list = pts.map(p => ({ p, d: dist(from, p) })).filter(x => x.d <= chgR * 1000).sort((a, b) => a.d - b.d).slice(0, 60);
+  const list = pts.map(p => ({ p, d: dist(from, p) })).filter(x => x.d <= chgR * 1000).sort((a, b) => a.d - b.d);
+  const total = list.length; list.splice(150);
   if (!me) toast('GPS ჯერ არ არის: მანძილი რუკის ცენტრიდანაა');
-  ul.innerHTML = list.length ? '' : `<li class="empty">${chgR} კმ-ში დამტენი ვერ მოიძებნა. აირჩიე მეტი მანძილი.</li>`;
+  ul.innerHTML = list.length ? `<li class="cnt">${chgR} კმ-ში: <b>${total}</b> დამტენი${total > list.length ? ` (ნაჩვენებია უახლოესი ${list.length})` : ''} · უახლოესი ზემოთაა</li>` : `<li class="empty">${chgR} კმ-ში დამტენი ვერ მოიძებნა. აირჩიე მეტი მანძილი.</li>`;
+  ul.scrollTop = 0; $('chgPanel').scrollTop = 0;
   for (const { p, d } of list) {
     const tesla = /tesla/i.test(p.name + ' ' + p.op);
     const li = document.createElement('li');
