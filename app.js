@@ -1041,8 +1041,19 @@ async function loadCams() {
     osmCams = await overpass('osm_cams2', `node["highway"="speed_camera"](${bb});node["speed_camera"](${bb});node["enforcement"~"maxspeed|traffic_signals|average_speed"](${bb});relation["type"="enforcement"](${bb});node(r:"device");`);
     const seen = new Set(); osmCams = osmCams.filter(c => c.id[0] === 'n' && !seen.has(c.id) && seen.add(c.id));
   } catch (err) { setTimeout(loadCams, 60000); } // server busy: try again in a minute
+  try { // our own shared list (cameras reported by users, for every device): data/cams.json = [[lat, lng, limit?], …]
+    const extra = await (await fetch('data/cams.json?v=' + Math.floor(Date.now() / 36e5))).json();
+    extra.forEach(([lat, lng, lim], i) => { if (!osmCams.some(c => dist(c, { lat, lng }) < 40)) osmCams.push({ id: 'g' + i, lat, lng, tags: lim ? { maxspeed: String(lim) } : {} }); });
+  } catch {}
   drawCams();
 }
+// Send my cameras: copy their coordinates so they can be added to the shared list
+$('shareCams').onclick = async () => {
+  if (!userCams.length) { toast('ჯერ კამერა არ გაქვს დამატებული'); return; }
+  const txt = 'GeoNav კამერები: ' + userCams.map(c => `${c.lat.toFixed(6)},${c.lng.toFixed(6)}`).join(' ; ');
+  try { await navigator.clipboard.writeText(txt); toast('დაკოპირდა. ჩასვი ჩატში და გამომიგზავნე', 5000); }
+  catch { prompt('დააკოპირე ეს ტექსტი:', txt); }
+};
 $('camBtn').onclick = () => $('addCam').click();
 $('toggleCams').onclick = () => { camsOn = !camsOn; store.set('camsOn', camsOn); drawCams(); };
 function removeUserCam(id) {
