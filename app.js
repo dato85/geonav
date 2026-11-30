@@ -1253,13 +1253,13 @@ async function phoneStart() {
 }
 const phoneFresh = () => Date.now() - phoneAt < (phoneSrc === 'ot' ? 2500 : 4000);
 function phoneStop() { if (phoneRx) phoneRx.close(); if (otRx) otRx.close(); phoneRx = otRx = null; phoneOn = false; phoneAt = 0; $('phoneDot').hidden = true; }
-setInterval(() => { if (phoneOn && Date.now() - phoneAt > (phoneSrc === 'ot' ? 15000 : 6000)) { phoneOn = false; $('phoneDot').hidden = true; toast('📱 ტელეფონი გაითიშა, მანქანის GPS-ზე გადავედი'); linkStatus(); } }, 2000);
+setInterval(() => { if (phoneOn && Date.now() - phoneAt > (phoneSrc === 'ot' ? 180000 : 6000)) { phoneOn = false; $('phoneDot').hidden = true; toast('📱 ტელეფონი გაითიშა, მანქანის GPS-ზე გადავედი'); linkStatus(); } }, 2000);
 function linkStatus() {
   if ($('linkPanel').hidden) return;
   const up = (phoneRx ? phoneRx.up() : 0) + (otRx ? otRx.up() : 0);
   const OTI = { badkey: '⚠ OwnTracks-იდან შეტყობინება მოვიდა, მაგრამ დაშიფვრის გასაღები არ ემთხვევა. Secret encryption key ზუსტად გადაწერე', plain: '⚠ OwnTracks დაკავშირებულია, მაგრამ დაშიფვრის გარეშე. ჩაწერე Secret encryption key', stale: '⚠ OwnTracks-იდან ძველი მდებარეობა მოვიდა. ტელეფონის საათი შეამოწმე', nonacl: '⚠ დაშიფვრის მოდული ვერ ჩაიტვირთა, გვერდი განაახლე' };
   if (otInfo && OTI[otInfo] && Date.now() - otInfoT < 60000) { $('lkSt').textContent = OTI[otInfo]; return; }
-  $('lkSt').textContent = phoneOn ? `✓ ტელეფონი დაკავშირებულია · სიზუსტე ${me && me.acc ? Math.round(me.acc) + ' მ' : '–'}`
+  $('lkSt').textContent = phoneOn ? `✓ ტელეფონი დაკავშირებულია · ბოლო მდებარეობა ${Math.round((Date.now() - phoneAt) / 1000)} წმ წინ`
     : !pair ? 'გამორთულია' : (up ? 'ტელეფონს ველოდები…' : 'ინტერნეტს ვუკავშირდები…') + (lkMode === 'ot' ? ` · OwnTracks-ის სერვერთან (emqx) კავშირი: ${otRx && otRx.up() ? '✓ არის' : '✗ არ არის'}${otRx && otRx.subRefused() ? ' (გამოწერა უარყო!)' : ''} · მიღებული შეტყობინებები: ${otRx ? otRx.seen() : 0} · ვუსმენ: ${GeoLink.otTopic(pair)}` : '');
 }
 let qrLib = null;
@@ -1290,7 +1290,7 @@ document.querySelectorAll('#lkMode button').forEach(b => b.onclick = () => { lkM
 $('linkBtn').onclick = openLink; $('closeLink').onclick = closeLink;
 $('lkNew').onclick = () => { phoneStop(); pair = GeoLink.newPair(); store.set('pair', pair); phoneStart(); drawQr(); linkStatus(); };
 $('lkOff').onclick = () => { phoneStop(); pair = null; localStorage.removeItem('pair'); closeLink(); toast('ტელეფონის GPS გამორთულია'); };
-setInterval(linkStatus, 2000);
+setInterval(() => { linkStatus(); $('phoneDot').style.opacity = phoneFresh() ? 1 : .45; }, 2000);
 phoneStart();
 $('toggleChargers').onclick = () => { chargersOn = !chargersOn; store.set('chargersOn', chargersOn); drawChargers(); };
 async function countChargersOnRoute() {
