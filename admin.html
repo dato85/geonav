@@ -55,9 +55,10 @@ if (!owner) {
   };
 } else if (r) {
   const [req, dev] = r.split('.');
+  const self = dev === localStorage.getItem('gnDev');
   let days = 0;
-  $('main').innerHTML = msg + `<div class="card"><b>ახალი მანქანა ითხოვს დაშვებას</b><p>მოწყობილობა: ${esc(dev.slice(0, 6))}…</p>
-    <h2>ვისია? (სურვილისამებრ)</h2><input id="nm" placeholder="მაგ. ჩემი Tesla, ნიკა" maxlength="40">
+  $('main').innerHTML = msg + `<div class="card"><b>${self ? 'ეს ტელეფონი ითხოვს დაშვებას' : 'ახალი მანქანა ითხოვს დაშვებას'}</b><p>მოწყობილობა: ${esc(dev.slice(0, 6))}…</p>
+    <h2>ვისია? (სურვილისამებრ)</h2><input id="nm" placeholder="მაგ. ჩემი Tesla, ნიკა" maxlength="40" value="${self ? 'ჩემი ტელეფონი' : ''}">
     <h2>რა ვადით?</h2><div class="seg" id="du">${DUR.map(([t, d]) => `<button data-d="${d}" class="${d === 0 ? 'on' : ''}">${t}</button>`).join('')}</div>
     <button class="go" id="go">✓ დაშვება</button><p id="st"></p></div>` + list();
   document.querySelectorAll('#du button').forEach(b => b.onclick = () => { days = +b.dataset.d; document.querySelectorAll('#du button').forEach(x => x.classList.toggle('on', x === b)); });
@@ -68,7 +69,14 @@ if (!owner) {
       const pay = { d: dev, e: days ? Math.floor(Date.now() / 1000) + days * 86400 : 0, n: $('nm').value.trim().slice(0, 40), i: b64e(crypto.getRandomValues(new Uint8Array(4))) };
       const p = b64e(te.encode(JSON.stringify(pay)));
       const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, te.encode(p)));
-      const n = await GeoLink.shout('geonav/acc/' + req, te.encode(p + '.' + b64e(sig)));
+      const tok = p + '.' + b64e(sig);
+      if (self) { // the owner's own phone, same browser: store the pass directly, no network needed
+        localStorage.setItem('gnPass', tok);
+        issued.push({ n: pay.n, e: pay.e, i: pay.i, t: Date.now() }); localStorage.setItem('gnIssued', JSON.stringify(issued));
+        $('st').innerHTML = '<span class="ok">✓ ეს ტელეფონი დაშვებულია.</span><a class="go" href="index.html" style="display:block;text-align:center;text-decoration:none;margin-top:12px;background:var(--a)">🗺 რუკის გახსნა</a>';
+        return;
+      }
+      const n = await GeoLink.shout('geonav/acc/' + req, te.encode(tok));
       if (!n) throw new Error('net');
       issued.push({ n: pay.n, e: pay.e, i: pay.i, t: Date.now() }); localStorage.setItem('gnIssued', JSON.stringify(issued));
       $('st').innerHTML = '<span class="ok">✓ გაგზავნილია. მანქანაში რუკა რამდენიმე წამში გაიხსნება.</span>';
