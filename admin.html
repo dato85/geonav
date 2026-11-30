@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101317">
+<meta name="robots" content="noindex">
+<title>GeoNav · დაშვება</title>
+<style>
+:root{--bg:#101317;--s2:#1f242c;--t:#f4f6f8;--m:#9aa3ae;--a:#2f7bff;--g:#2fbf71;--r:#ff4d55}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--t);font:17px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px 18px calc(24px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto}
+h1{font-size:24px;margin:6px 0 4px}h2{font-size:15px;color:var(--m);font-weight:600;margin:22px 0 8px}
+p{color:var(--m);margin:6px 0}
+.card{background:var(--s2);border-radius:16px;padding:16px;margin:12px 0}
+input{width:100%;min-height:52px;border-radius:12px;border:0;background:#2a3038;color:var(--t);font:inherit;padding:0 14px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.seg button{min-height:52px;border-radius:12px;border:0;background:#2a3038;color:var(--t);font:inherit;font-weight:700}
+.seg button.on{background:var(--a)}
+.go{width:100%;min-height:62px;border:0;border-radius:16px;background:var(--g);color:#fff;font:inherit;font-size:21px;font-weight:800;margin-top:14px}
+.go:disabled{opacity:.5}
+.ok{color:var(--g);font-weight:700}.bad{color:var(--r);font-weight:700}
+.it{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #2a3038;font-size:15px}.it small{color:var(--m)}
+.big{font-size:56px;text-align:center}
+</style>
+</head>
+<body>
+<div class="big">🔑</div>
+<h1>GeoNav · დაშვება</h1>
+<div id="main"></div>
+<script src="link.js?v=4"></script>
+<script>
+const $ = id => document.getElementById(id);
+const te = new TextEncoder(), b64e = GeoLink.b64u.enc, b64d = GeoLink.b64u.dec;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const H = new URLSearchParams(location.hash.slice(1));
+let msg = '';
+const owner = localStorage.getItem('gnOwner');
+const pubShow = () => `<h2>შენი საჯარო გასაღები</h2><div class="card"><p style="word-break:break-all;font-family:monospace;color:var(--t);user-select:text;-webkit-user-select:text">${esc(localStorage.getItem('gnOwnerPub') || '')}</p><p>ეს Claude-ს გაუგზავნე. ის საიდუმლო არ არის: მისით მხოლოდ შემოწმება შეიძლება, დაშვების მიცემა არა.</p></div>`;
+const issued = JSON.parse(localStorage.getItem('gnIssued') || '[]');
+const DUR = [['1 დღე', 1], ['7 დღე', 7], ['30 დღე', 30], ['სამუდამოდ', 0]];
+const fmt = e => e ? new Date(e * 1000).toLocaleDateString('ka-GE', { day: 'numeric', month: 'short', year: 'numeric' }) : 'სამუდამოდ';
+function list() {
+  if (!issued.length) return '';
+  return '<h2>გაცემული დაშვებები</h2><div class="card">' + issued.slice().reverse().map(x => `<div class="it"><span>${esc(x.n || 'უსახელო')}<br><small>კოდი: ${esc(x.i)}</small></span><span>${x.e && x.e * 1000 < Date.now() ? '<span class="bad">ვადაგასული</span>' : esc(fmt(x.e))}</span></div>`).join('') + '</div><p>დაშვების გასაუქმებლად Claude-ს გაუგზავნე მისი კოდი.</p>';
+}
+const r = H.get('r');
+if (!owner) {
+  $('main').innerHTML = '<p>ამ ტელეფონს ჯერ მფლობელის გასაღები არ აქვს. გასაღები მხოლოდ ამ ტელეფონში შეიქმნება და ინახება, არსად იგზავნება.</p><button class="go" id="mk" style="background:var(--a)">🔑 მფლობელის გასაღების შექმნა</button>';
+  $('mk').onclick = async () => {
+    const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    localStorage.setItem('gnOwner', b64e(new Uint8Array(await crypto.subtle.exportKey('pkcs8', k.privateKey))));
+    localStorage.setItem('gnOwnerPub', b64e(new Uint8Array(await crypto.subtle.exportKey('raw', k.publicKey))));
+    $('main').innerHTML = '<p class="ok">✓ გასაღები შეიქმნა. ეს ტელეფონი ახლა მფლობელია.</p>' + pubShow() + '<p>ამ გვერდის Safari-ს მონაცემები არ წაშალო, თორემ გასაღები დაიკარგება.</p>';
+  };
+} else if (r) {
+  const [req, dev] = r.split('.');
+  let days = 0;
+  $('main').innerHTML = msg + `<div class="card"><b>ახალი მანქანა ითხოვს დაშვებას</b><p>მოწყობილობა: ${esc(dev.slice(0, 6))}…</p>
+    <h2>ვისია? (სურვილისამებრ)</h2><input id="nm" placeholder="მაგ. ჩემი Tesla, ნიკა" maxlength="40">
+    <h2>რა ვადით?</h2><div class="seg" id="du">${DUR.map(([t, d]) => `<button data-d="${d}" class="${d === 0 ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <button class="go" id="go">✓ დაშვება</button><p id="st"></p></div>` + list();
+  document.querySelectorAll('#du button').forEach(b => b.onclick = () => { days = +b.dataset.d; document.querySelectorAll('#du button').forEach(x => x.classList.toggle('on', x === b)); });
+  $('go').onclick = async () => {
+    $('go').disabled = true; $('st').textContent = 'იგზავნება…';
+    try {
+      const key = await crypto.subtle.importKey('pkcs8', b64d(owner), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+      const pay = { d: dev, e: days ? Math.floor(Date.now() / 1000) + days * 86400 : 0, n: $('nm').value.trim().slice(0, 40), i: b64e(crypto.getRandomValues(new Uint8Array(4))) };
+      const p = b64e(te.encode(JSON.stringify(pay)));
+      const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, te.encode(p)));
+      const n = await GeoLink.shout('geonav/acc/' + req, te.encode(p + '.' + b64e(sig)));
+      if (!n) throw new Error('net');
+      issued.push({ n: pay.n, e: pay.e, i: pay.i, t: Date.now() }); localStorage.setItem('gnIssued', JSON.stringify(issued));
+      $('st').innerHTML = '<span class="ok">✓ გაგზავნილია. მანქანაში რუკა რამდენიმე წამში გაიხსნება.</span>';
+    } catch (e) { $('go').disabled = false; $('st').innerHTML = '<span class="bad">' + (e.message === 'net' ? 'ინტერნეტს ვერ დავუკავშირდი, სცადე თავიდან' : 'მფლობელის გასაღები არასწორია') + '</span>'; }
+  };
+} else {
+  $('main').innerHTML = '<p>ეს ტელეფონი მფლობელია. მანქანის დასაშვებად ტელეფონის კამერით დაასკანერე დაკეტილ ეკრანზე გამოსული QR-კოდი.</p>' + list() + pubShow();
+}
+</script>
+</body>
+</html>

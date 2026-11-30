@@ -118,5 +118,14 @@ window.GeoLink = (() => {
     const conns = BROKERS.filter(u => u.includes(OT_HOST) || BROKERS.length === 1).map(u => new Conn(u, 'owntracks/gn' + pair.id + '/#', got, () => onState && onState(conns.filter(c => c.up).length)));
     return { up: () => conns.filter(c => c.up).length, close: () => conns.forEach(c => c.close()) };
   }
-  return { newPair, sender, receiver, receiverOT, otUrl, otConfig, b64u };
+  // Raw helpers (access control): listen on a topic / send one message a few times
+  function listen(topic, cb, onState) { const conns = BROKERS.map(u => new Conn(u, topic, cb, () => onState && onState(conns.filter(c => c.up).length))); return { up: () => conns.filter(c => c.up).length, close: () => conns.forEach(c => c.close()) }; }
+  async function shout(topic, bytes, times = 4) {
+    const conns = BROKERS.map(u => new Conn(u, topic, null, () => {}));
+    const t0 = Date.now(); while (!conns.some(c => c.up) && Date.now() - t0 < 10000) await new Promise(r => setTimeout(r, 200));
+    let ok = 0;
+    for (let i = 0; i < times; i++) { ok = Math.max(ok, conns.map(c => c.send(bytes)).filter(Boolean).length); await new Promise(r => setTimeout(r, 900)); }
+    conns.forEach(c => c.close()); return ok;
+  }
+  return { newPair, sender, receiver, receiverOT, otUrl, otConfig, b64u, listen, shout };
 })();
