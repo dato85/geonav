@@ -159,9 +159,9 @@ async function getStyle(mode) {
   };
   if (bi >= 0) layers.splice(bi, 1, bld, line);
   else { const at = layers.findIndex(l => l.type === 'symbol'); layers.splice(at, 0, bld, line); }
-  // 3D buildings go just under the first label layer (our route goes under them, so tall buildings hide it correctly)
-  const fs = layers.findIndex(l => l.type === 'symbol');
-  layers.splice(fs, 0, ext);
+  // 3D buildings (and then our route) go above ALL roads, bridges and buildings, under the labels
+  let lastNonSym = -1; layers.forEach((l, i) => { if (l.type !== 'symbol') lastNonSym = i; });
+  layers.splice(lastNonSym + 1, 0, ext);
   src.layers = layers;
   src.sky = mode === 'day'
     ? { 'sky-color': '#8fb8e0', 'horizon-color': '#dde6ee', 'fog-color': '#e4e1da', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0.6 }
@@ -1060,8 +1060,13 @@ function goPlace(k) {
   $('results').hidden = true;
   setDestination(p.lat, p.lng, PL[k].name, p.addr || p.name, true);
 }
-function savePlace(k) {
+function savePlace(k, sure) {
   if (!dest) return;
+  if (!sure) { // ask first, so a tap meant as "go home" never overwrites Home
+    const old = store.get('place_' + k);
+    toastAction(`შევინახო „${dest.name}“ როგორც ${PL[k].name}?${old ? ' (ძველი წაიშლება)' : ''}`, 'დიახ, შენახვა', () => savePlace(k, true));
+    return;
+  }
   store.set('place_' + k, { lat: dest.lat, lng: dest.lng, name: dest.name, addr: $('dstAddr').textContent ? `${dest.name}, ${$('dstAddr').textContent}` : dest.name });
   drawPlaces(); toast(`შენახულია: ${PL[k].name}`);
 }
