@@ -1051,14 +1051,19 @@ function toastAction(msg, label, fn) {
   b.onclick = () => { t.hidden = true; fn(); }; t.appendChild(b); t.hidden = false;
   clearTimeout(toast._t); toast._t = setTimeout(() => t.hidden = true, 6000);
 }
-const warned = new Set();
+const warned = new Set(), camState = {};
 function checkCameras() {
   if (!camsOn || !me) { $('camw').hidden = true; camLimit = null; showLimit(); return; }
   let nearest = null, nd = Infinity;
   const moving = (me.speed || 0) > 4;
   for (const c of [...osmCams, ...userCams]) {
-    const d = dist(me, c); if (d >= nd || d > CAM_WARN_M * 2) continue;
-    if (moving && d > 40) { const a = Math.abs(((bearing(me, c) - heading) % 360 + 540) % 360 - 180); if (a > 55) continue; } // only cameras ahead of you
+    const d = dist(me, c);
+    const st = camState[c.id] || (camState[c.id] = { last: null, passed: false });
+    if (d > CAM_WARN_M * 2) { st.passed = false; st.last = null; warned.delete(c.id); continue; } // far away again: ready for next time
+    if (st.last != null && d > st.last + 4) st.passed = true; // distance growing = you've passed it: hide at once
+    if (st.last == null || Math.abs(d - st.last) > 4) st.last = d;
+    if (st.passed || d >= nd) continue;
+    if (moving && d > 30) { const a = Math.abs(((bearing(me, c) - heading) % 360 + 540) % 360 - 180); if (a > 55) continue; } // only cameras ahead of you
     nd = d; nearest = c;
   }
   if (nearest && nd < CAM_WARN_M) {
@@ -1073,7 +1078,6 @@ function checkCameras() {
     if (!warned.has(nearest.id)) { warned.add(nearest.id); if (clips?.has(V.camera) || kaVoice()) say(['camera']); else beep(3, 1400); }
   } else {
     $('camw').hidden = true; camLimit = null; showLimit();
-    if (nearest && nd > CAM_WARN_M * 2) warned.delete(nearest.id);
   }
 }
 
