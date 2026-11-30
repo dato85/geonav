@@ -346,3 +346,5 @@ body.day #man .main{background:#56606f}body.day #man .then{background:#4a5361}bo
 .lkbtns{display:flex;gap:10px}.lkbtns .btn{flex:1}
 #phoneDot{position:absolute;top:-4px;right:-4px;font-style:normal;font-size:18px;background:var(--p);border-radius:50%;width:30px;height:30px;display:grid;place-items:center}
 #spd .now{position:relative}
+
+#linkPanel.ot #qr{width:300px;height:300px}#linkPanel.ot #qr svg{width:280px;height:280px}

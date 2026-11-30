@@ -89,5 +89,34 @@ window.GeoLink = (() => {
     const conns = BROKERS.map(u => new Conn(u, topic, got, () => onState && onState(conns.filter(c => c.up).length)));
     return { up: () => conns.filter(c => c.up).length, close: () => conns.forEach(c => c.close()) };
   }
-  return { newPair, sender, receiver, b64u };
+  // OwnTracks app (runs in the background on the phone): it publishes owntracks/<user>/<device> to broker.emqx.io,
+  // encrypted with libsodium secretbox (key = the password's bytes, zero-padded to 32). Needs vendor/nacl-fast.min.js.
+  const OT_HOST = 'broker.emqx.io';
+  function otConfig(pair) {
+    return { _type: 'configuration', mode: 0, host: OT_HOST, port: 8883, tls: true, auth: false,
+      clientId: 'gn' + pair.id, deviceId: 'phone', tid: 'GN', pubTopicBase: 'owntracks/gn' + pair.id + '/phone',
+      encryptionKey: pair.key, monitoring: 2, locatorInterval: 1, moveModeLocatorInterval: 1, locatorDisplacement: 0 };
+  }
+  const otUrl = pair => 'owntracks:///config?inline=' + btoa(JSON.stringify(otConfig(pair)));
+  function receiverOT(pair, onFix, onState) {
+    const key = new Uint8Array(32); key.set(te.encode(pair.key).slice(0, 32));
+    let lastKey = '';
+    const got = m => {
+      try {
+        let o = JSON.parse(td.decode(m));
+        if (o._type === 'encrypted' && window.nacl) {
+          const raw = Uint8Array.from(atob(o.data), c => c.charCodeAt(0));
+          const pt = nacl.secretbox.open(raw.slice(24), raw.slice(0, 24), key); if (!pt) return;
+          o = JSON.parse(td.decode(pt));
+        } else if (o._type === 'encrypted') return;
+        if (o._type !== 'location' || typeof o.lat !== 'number') return;
+        if (o.tst && Math.abs(Date.now() / 1000 - o.tst) > 20) return; // stale (queued while offline)
+        const k = o.tst + ',' + o.lat + ',' + o.lon; if (k === lastKey) return; lastKey = k;
+        onFix({ la: o.lat, ln: o.lon, ac: o.acc, sp: o.vel != null ? o.vel / 3.6 : null, hd: o.cog });
+      } catch {}
+    };
+    const conns = BROKERS.filter(u => u.includes(OT_HOST) || BROKERS.length === 1).map(u => new Conn(u, 'owntracks/gn' + pair.id + '/#', got, () => onState && onState(conns.filter(c => c.up).length)));
+    return { up: () => conns.filter(c => c.up).length, close: () => conns.forEach(c => c.close()) };
+  }
+  return { newPair, sender, receiver, receiverOT, otUrl, otConfig, b64u };
 })();

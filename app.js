@@ -1235,23 +1235,27 @@ setTimeout(() => wxLoad(), 2500);
 setInterval(() => wxLoad(), 60e3);
 
 /* ---------- Phone GPS: the phone sends its (better) GPS to this screen, encrypted; car GPS is the fallback ---------- */
-let pair = store.get('pair', null), phoneRx = null, phoneAt = 0, phoneOn = false;
+let pair = store.get('pair', null), phoneRx = null, otRx = null, phoneAt = 0, phoneOn = false, phoneSrc = 'web', lkMode = store.get('lkMode', 'web');
 const phoneUrl = () => location.origin + location.pathname.replace(/[^/]*$/, '') + 'phone.html#' + pair.id + '.' + pair.key;
 async function phoneStart() {
   if (!pair || phoneRx || !window.GeoLink || !(window.crypto && crypto.subtle)) return;
-  phoneRx = await GeoLink.receiver(pair, o => {
+  const fix = src => o => {
     if (typeof o.la !== 'number' || typeof o.ln !== 'number') return;
-    phoneAt = Date.now();
+    phoneAt = Date.now(); phoneSrc = src;
     if (!phoneOn) { phoneOn = true; $('phoneDot').hidden = false; toast('📱 ტელეფონის GPS ჩაირთო'); }
     onPos({ coords: { latitude: o.la, longitude: o.ln, accuracy: o.ac, speed: o.sp, heading: o.hd } });
     linkStatus();
-  }, linkStatus);
+  };
+  phoneRx = await GeoLink.receiver(pair, fix('web'), linkStatus);
+  if (!window.nacl) await new Promise(ok => { const sc = document.createElement('script'); sc.src = 'vendor/nacl-fast.min.js'; sc.onload = sc.onerror = ok; document.head.appendChild(sc); });
+  if (pair && !otRx) otRx = GeoLink.receiverOT(pair, fix('ot'), linkStatus);
 }
-function phoneStop() { if (phoneRx) phoneRx.close(); phoneRx = null; phoneOn = false; phoneAt = 0; $('phoneDot').hidden = true; }
-setInterval(() => { if (phoneOn && Date.now() - phoneAt > 6000) { phoneOn = false; $('phoneDot').hidden = true; toast('📱 ტელეფონი გაითიშა, მანქანის GPS-ზე გადავედი'); linkStatus(); } }, 2000);
+const phoneFresh = () => Date.now() - phoneAt < (phoneSrc === 'ot' ? 2500 : 4000);
+function phoneStop() { if (phoneRx) phoneRx.close(); if (otRx) otRx.close(); phoneRx = otRx = null; phoneOn = false; phoneAt = 0; $('phoneDot').hidden = true; }
+setInterval(() => { if (phoneOn && Date.now() - phoneAt > (phoneSrc === 'ot' ? 15000 : 6000)) { phoneOn = false; $('phoneDot').hidden = true; toast('📱 ტელეფონი გაითიშა, მანქანის GPS-ზე გადავედი'); linkStatus(); } }, 2000);
 function linkStatus() {
   if ($('linkPanel').hidden) return;
-  const up = phoneRx ? phoneRx.up() : 0;
+  const up = (phoneRx ? phoneRx.up() : 0) + (otRx ? otRx.up() : 0);
   $('lkSt').textContent = phoneOn ? `✓ ტელეფონი დაკავშირებულია · სიზუსტე ${me && me.acc ? Math.round(me.acc) + ' მ' : '–'}`
     : !pair ? 'გამორთულია' : up ? 'ტელეფონს ველოდები…' : 'ინტერნეტს ვუკავშირდები…';
 }
@@ -1259,8 +1263,15 @@ let qrLib = null;
 function loadQr() {
   return qrLib || (qrLib = new Promise((ok, no) => { if (window.qrcode) return ok(); const sc = document.createElement('script'); sc.src = 'vendor/qrcode.js'; sc.onload = ok; sc.onerror = no; document.head.appendChild(sc); }));
 }
+const LK_STEPS = {
+  web: ['ტელეფონის კამერით დაასკანერე ეს კოდი', 'გახსნილ გვერდზე დააჭირე „დაწყებას“ და მისცე მდებარეობის ნება', 'ტელეფონი დადე და გვერდი გახსნილი დატოვე (ჩაკეცვისას აღარ აგზავნის)'],
+  ot: ['დააყენე უფასო აპი OwnTracks (App Store / Google Play)', 'ტელეფონის კამერით დაასკანერე ეს კოდი და OwnTracks-ში დაადასტურე პარამეტრების იმპორტი', 'მდებარეობის ნება მიეცი „ყოველთვის“ (Always). OwnTracks-ში რეჟიმი: Move', 'მერე ტელეფონი ჯიბეშიც შეიძლება იყოს, ეკრანი ჩამქრალიც']
+};
 async function drawQr() {
-  const url = phoneUrl(); $('lkUrl').textContent = url;
+  document.querySelectorAll('#lkMode button').forEach(b => b.classList.toggle('on', b.dataset.m === lkMode)); $('linkPanel').classList.toggle('ot', lkMode === 'ot');
+  $('lkSteps').innerHTML = LK_STEPS[lkMode].map(t => `<li>${esc(t)}</li>`).join('');
+  const url = lkMode === 'ot' ? GeoLink.otUrl(pair) : phoneUrl();
+  $('lkUrl').textContent = lkMode === 'ot' ? `ხელით: Mode MQTT · Host broker.emqx.io · Port 8883 · TLS ჩართული · Authentication გამორთული · Client ID gn${pair.id} · Device ID phone · Tracker ID GN · Encryption key ${pair.key} · Topic owntracks/gn${pair.id}/phone` : url;
   try { await loadQr(); const q = qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
   catch { qrLib = null; $('qr').textContent = 'QR ვერ ჩაიტვირთა. ტელეფონში ქვემოთ მოცემული მისამართი ჩაწერე'; }
 }
@@ -1271,6 +1282,7 @@ function openLink() {
   $('linkPanel').hidden = $('setBg').hidden = false; linkStatus();
 }
 function closeLink() { $('linkPanel').hidden = true; $('setBg').hidden = true; }
+document.querySelectorAll('#lkMode button').forEach(b => b.onclick = () => { lkMode = b.dataset.m; store.set('lkMode', lkMode); drawQr(); });
 $('linkBtn').onclick = openLink; $('closeLink').onclick = closeLink;
 $('lkNew').onclick = () => { phoneStop(); pair = GeoLink.newPair(); store.set('pair', pair); phoneStart(); drawQr(); linkStatus(); };
 $('lkOff').onclick = () => { phoneStop(); pair = null; localStorage.removeItem('pair'); closeLink(); toast('ტელეფონის GPS გამორთულია'); };
@@ -1534,7 +1546,7 @@ drawChargers();
 const fromParam = new URLSearchParams(location.search).get('from'); // testing: ?from=lat,lng sets a fixed start point
 if (fromParam) { const [la, ln] = fromParam.split(',').map(Number); onPos({ coords: { latitude: la, longitude: ln, speed: 0, accuracy: 5 } }); setFollow(true); }
 else if ('geolocation' in navigator) {
-  navigator.geolocation.watchPosition(p => { if (Date.now() - phoneAt > 4000) onPos(p); }, e => { if (Date.now() - phoneAt > 4000) toast('GPS: ' + e.message); }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+  navigator.geolocation.watchPosition(p => { if (!phoneFresh()) onPos(p); }, e => { if (!phoneFresh()) toast('GPS: ' + e.message); }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
 } else toast('GPS მიუწვდომელია');
 
 /* ---------- Car icon picker (settings) ---------- */
