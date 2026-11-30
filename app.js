@@ -90,6 +90,12 @@ map.on('moveend', () => { clearTimeout(lvT); lvT = setTimeout(() => { const c = 
 let zoomBias = 0; // +/- while navigating
 $('zoomIn').onclick = () => { if (navigating && follow) zoomBias = Math.min(2, zoomBias + 0.5); else map.zoomIn(); };
 $('zoomOut').onclick = () => { if (navigating && follow) zoomBias = Math.max(-3, zoomBias - 0.5); else map.zoomOut(); };
+window.gnSpeed = () => (me && me.t && Date.now() - me.t < 10000 ? me.speed || 0 : 0);
+$('funBtn').onclick = () => {
+  closeSettings();
+  if (window.GeoFun) { window.GeoFun.open(); return; }
+  const sc = document.createElement('script'); sc.src = 'fun.js?v=1'; sc.onerror = () => toast('ვერ ჩაიტვირთა'); document.head.appendChild(sc);
+};
 $('fs').onclick = () => {
   const d = document.documentElement;
   if (!document.fullscreenElement && d.requestFullscreen) d.requestFullscreen().catch(() => toast('სრული ეკრანი აქ არ მუშაობს'));
