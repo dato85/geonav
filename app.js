@@ -284,7 +284,11 @@ function frame(now) {
   let more = k < 1;
   if (follow && !userTouch) {
     const o = { center: [c.lng, c.lat] };
-    if (headingUp && (t.kmh == null || t.kmh > 5)) o.bearing = c.h;
+    if (headingUp && (t.kmh == null || t.kmh > 5)) { // ease the map's turn; ignore tiny wobbles
+      const mb = map.getBearing(), dd = ((c.h - mb) % 360 + 540) % 360 - 180;
+      if (Math.abs(dd) > 2.5) o.bearing = mb + dd * (Math.abs(dd) > 30 ? 0.25 : 0.12);
+      if (o.bearing != null || Math.abs(dd) > 2.5) more = true;
+    }
     if (navigating) { const z = map.getZoom(), zt = navZoom(t.kmh); if (Math.abs(zt - z) > 0.01) { o.zoom = z + (zt - z) * 0.15; more = true; } }
     const p = map.getPitch(); if (Math.abs(pitchTarget - p) > 0.3) { o.pitch = p + (pitchTarget - p) * 0.2; more = true; }
     map.jumpTo(o);
@@ -316,9 +320,9 @@ function onPos(p, sim) {
   }
   // course over ground: GPS heading when moving, else from the last fixes; standing still keeps the old heading
   let course = null;
-  if (p.coords.heading != null && !isNaN(p.coords.heading) && (me.speed || 0) > 1.5) course = p.coords.heading;
-  else if (prev && dist(prev, me) > 6) course = bearing(prev, me);
-  if (course != null) heading = (lerpAng(heading, course, (me.speed || 0) > 4 ? 0.7 : 0.4) % 360 + 360) % 360; // smooth out GPS wobble
+  if (p.coords.heading != null && !isNaN(p.coords.heading) && (me.speed || 0) > 2.5) course = p.coords.heading;
+  else if (prev && dist(prev, me) > 8 && (me.speed || 0) > 2.5) course = bearing(prev, me);
+  if (course != null) heading = (lerpAng(heading, course, (me.speed || 0) > 8 ? 0.5 : 0.3) % 360 + 360) % 360; // smooth out GPS wobble
   // snap to the blue route line while navigating, with hysteresis: once you leave the line, stay unsnapped until clearly back on it
   if (navigating && route) {
     const sn = snapToRoute(me);
@@ -326,6 +330,7 @@ function onPos(p, sim) {
     const agree = course == null || Math.abs(((sn.bearing - course) % 360 + 540) % 360 - 180) < 50; // driving along the line, not across it
     if (offLine ? sn.d < 12 && agree : sn.d > SNAP_M) offLine = !offLine;
     if (!offLine) { me.lat = sn.lat; me.lng = sn.lng; heading = sn.bearing; doneFrac = sn.frac; lastSeg = sn.seg; }
+    else if (prev && dist(prev, me) < 40) { me.lat = prev.lat + (me.lat - prev.lat) * 0.7; me.lng = prev.lng + (me.lng - prev.lng) * 0.7; } // damp sideways GPS jumps
   }
   if (!meMarker) {
     const el = document.createElement('div'); el.className = 'car'; el.innerHTML = carSvg();
@@ -479,7 +484,7 @@ map.on('contextmenu', e => longPress(e.lngLat));
   map.on('touchend', cancel); map.on('touchcancel', cancel); map.on('dragstart', cancel); map.on('zoomstart', cancel); map.on('rotatestart', cancel);
 }
 /* ---------- Routing (OSRM) ---------- */
-let route = null, dest = null, stepIdx = 0, lastReroute = 0, offCount = 0, routing = false;
+let resumeNav = false, route = null, dest = null, stepIdx = 0, lastReroute = 0, offCount = 0, routing = false;
 // A building's main entrance (OSM entrance=main/yes) near the found point, so the route ends at the door, not the back street
 async function findEntrance(lat, lng) {
   const q = `[out:json][timeout:6];node(around:90,${lat.toFixed(6)},${lng.toFixed(6)})["entrance"~"^(main|yes|home)$"];out;`;
@@ -506,7 +511,7 @@ async function setDestination(lat, lng, name, addr = '', exact = false) {
     dest = { lat: e.lat, lng: e.lng, name }; destMarker.setLngLat([e.lng, e.lat]);
     toast(e.main ? 'მარშრუტი მთავარ შესასვლელამდე' : 'მარშრუტი შესასვლელამდე'); calcRoute(false);
   }).catch(() => {});
-  if (dragHint < 3) { dragHint++; store.set('dragHint', dragHint); setTimeout(() => toast('წითელი ნიშნული შეგიძლია გადაათრიო ზუსტ ადგილზე', 4000), 2600); }
+  if (dragHint < 3 && !resumeNav) { dragHint++; store.set('dragHint', dragHint); setTimeout(() => toast('წითელი ნიშნული შეგიძლია გადაათრიო ზუსტ ადგილზე', 4000), 2600); }
   $('dstName').textContent = name; $('dstAddr').textContent = addr;
   $('rDist').textContent = $('rTime').textContent = $('rEta').textContent = '…';
   $('dstBox').hidden = false; $('chgOnRoute').hidden = true; document.body.classList.add('route');
@@ -530,7 +535,8 @@ async function calcRoute(fit, reroute) {
     const j = await (await fetch(url, { signal: ac.signal })).json();
     if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code);
     routes = j.routes;
-    selectRoute(0, fit);
+    selectRoute(0, fit && !resumeNav);
+    if (resumeNav) $('startNav').click(); // reopened during a trip: carry on straight away
     if (reroute) { toast('მარშრუტი გადაითვალა', 3000); say(['reroute'], 2); }
     if (!reroute && routes.length < 3) setTimeout(() => addViaAlts(routes[0], brg), 300); // OSRM often gives no alternatives: look for more in the background
   } catch (err) { toast('მარშრუტი ვერ მოიძებნა: ' + (err.name === 'AbortError' ? 'ინტერნეტი ნელია' : err.message), 4000); if (reroute) lastReroute = Date.now() - 3000; }
@@ -624,15 +630,17 @@ $('startNav').onclick = () => {
   navigating = true; zoomBias = 0; document.body.classList.add('nav'); drawChargers(); drawCams(); lastLayerRedraw = Date.now();
   drawAlts(); closePop();
   $('man').hidden = $('eta').hidden = false;
-  follow = false; setFollow(true); unlockAudio(); say(['start'], 0);
+  follow = false; setFollow(true); unlockAudio(); if (!resumeNav) say(['start'], 0); resumeNav = false;
+  store.set('activeNav', { dest, name: $('dstName').textContent, addr: $('dstAddr').textContent, t: Date.now() });
   if (me) glideTo(me.lat, me.lng, heading, null);
   updateNav();
 };
 let lastLayerRedraw = 0;
 // While driving: look again for the fastest way + alternatives every 3 minutes (grey lines, tap one to switch)
 setInterval(() => { if (navigating && !routing && !demo && me && dest) calcRoute(false, false); }, 180000);
+setInterval(() => { if (navigating && !demo) { const a = store.get('activeNav'); if (a) { a.t = Date.now(); store.set('activeNav', a); } } }, 30000);
 function stopNav() {
-  stopDemo();
+  stopDemo(); localStorage.removeItem('activeNav');
   const was = navigating;
   navigating = false;
   if (was) { drawChargers(); drawCams(); setFollow(follow); doneFrac = 0; setDone(0); anim.fFrom = anim.fTo = 0; } document.body.classList.remove('nav');
@@ -816,13 +824,20 @@ function setMuted(v) { muted = v; store.set('muted', muted); $('mute').classList
 setMuted(muted);
 $('mute').onclick = () => setMuted(!muted);
 $('soundTg').onclick = () => setMuted(!muted);
-function unlockAudio() { if (!actx) try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch {} if (actx && actx.state === 'suspended') actx.resume(); }
+let master = null, vol = store.get('vol', 150); // % ; above 100 = boost
+function unlockAudio() {
+  if (!actx) try { actx = new (window.AudioContext || window.webkitAudioContext)(); master = actx.createGain(); master.gain.value = vol / 100; master.connect(actx.destination); } catch {}
+  if (actx && actx.state === 'suspended') actx.resume();
+}
+function setVol(v) { vol = v; store.set('vol', v); if (master) master.gain.value = v / 100; $('volV').textContent = v + '%'; $('volR').value = v; }
+$('volR').oninput = () => { setVol(+$('volR').value); unlockAudio(); beep(1, 880); };
+setVol(vol);
 document.addEventListener('pointerdown', unlockAudio, { once: true });
 function beep(times = 2, freq = 1200) {
   if (!actx || muted) return;
   for (let i = 0; i < times; i++) {
     const o = actx.createOscillator(), g = actx.createGain();
-    o.frequency.value = freq; o.connect(g); g.connect(actx.destination);
+    o.frequency.value = freq; o.connect(g); g.connect(master || actx.destination);
     const t = actx.currentTime + i * 0.3;
     g.gain.setValueAtTime(0.4, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
     o.start(t); o.stop(t + 0.25);
@@ -852,7 +867,11 @@ function playSeq(ids) {
   const next = () => {
     const id = sayQ.shift(); if (!id) { sayBusy = false; return; }
     sayBusy = true;
-    const a = audioCache[id] || (audioCache[id] = new Audio(VOICE_DIR + id + '.mp3'));
+    let a = audioCache[id];
+    if (!a) { // route the clip through the volume control (can go louder than 100%)
+      a = audioCache[id] = new Audio(VOICE_DIR + id + '.mp3');
+      if (actx && master) try { actx.createMediaElementSource(a).connect(master); } catch {}
+    }
     a.currentTime = 0; a.onended = next; a.onerror = next;
     a.play().catch(next);
   };
@@ -863,7 +882,7 @@ function say(names, beeps = 1) {
   if (muted || !ids.length) return;
   if (clips && ids.every(i => clips.has(i))) return playSeq(ids);
   const v = kaVoice();
-  if (v) { try { const u = new SpeechSynthesisUtterance(ids.map(i => PHRASES[i]).join(', ')); u.voice = v; u.lang = v.lang; speechSynthesis.cancel(); speechSynthesis.speak(u); return; } catch {} }
+  if (v) { try { const u = new SpeechSynthesisUtterance(ids.map(i => PHRASES[i]).join(', ')); u.voice = v; u.lang = v.lang; u.volume = Math.min(1, vol / 100); speechSynthesis.cancel(); speechSynthesis.speak(u); return; } catch {} }
   beep(beeps, 880);
 }
 function actionIds(st) {
@@ -1211,6 +1230,8 @@ drawPlaces();
 
 loadCams();
 drawChargers();
+{ const a = store.get('activeNav'); // the page was closed mid-trip (less than 2 h ago): pick the trip up again
+  if (a && a.dest && Date.now() - a.t < 2 * 3600e3) { resumeNav = true; setDestination(a.dest.lat, a.dest.lng, a.name || a.dest.name, a.addr || '', true); toast('ნავიგაცია გრძელდება', 3000); } }
 const fromParam = new URLSearchParams(location.search).get('from'); // testing: ?from=lat,lng sets a fixed start point
 if (fromParam) { const [la, ln] = fromParam.split(',').map(Number); onPos({ coords: { latitude: la, longitude: ln, speed: 0, accuracy: 5 } }); setFollow(true); }
 else if ('geolocation' in navigator) {
