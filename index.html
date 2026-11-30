@@ -82,7 +82,8 @@
   <div class="sgroup">
     <button class="btn srowb" id="addCam">კამერის დამატება / წაშლა ჩემს ადგილას</button>
     <div class="srow"><span id="myCamsInfo">ჩემი კამერები: 0</span><button class="btn small end" id="clearCams">ყველას წაშლა</button></div>
-    <button class="btn srowb" id="shareCams">ჩემი კამერების გაზიარება (კოპირება)</button>
+    <button class="btn srowb" id="shareCams">ჩემი კამერების კოორდინატები</button>
+    <textarea id="camsOut" readonly hidden style="width:100%;font-size:22px;font-weight:700;background:var(--s2);color:var(--t);border:1px solid var(--line);border-radius:12px;padding:10px;font-family:monospace;user-select:text;-webkit-user-select:text"></textarea>
     <button class="btn srowb" id="fs">სრული ეკრანი</button>
     <button class="btn srowb" id="demoBtn">დემო მგზავრობა მარშრუტზე</button>
   </div>
@@ -111,6 +112,6 @@
 <div id="toast" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js" crossorigin=""></script>
-<script src="app.js?v=48"></script>
+<script src="app.js?v=49"></script>
 </body>
 </html>

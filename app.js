@@ -1031,7 +1031,7 @@ function camPopup(pr) {
   const el = document.createElement('div');
   const c = (pr.user ? userCams : osmCams).find(x => x.id === pr.id); if (!c) return;
   if (pr.user) {
-    el.innerHTML = 'ჩემი დამატებული კამერა<button class="btn end">წაშლა</button>';
+    el.innerHTML = `ჩემი დამატებული კამერა<div style="font-size:20px;font-weight:700;margin-top:6px;user-select:text;-webkit-user-select:text">${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}</div><button class="btn end">წაშლა</button>`;
     el.querySelector('button').onclick = () => { closePop(); removeUserCam(c.id); };
   } else el.innerHTML = `სიჩქარის კამერა${pr.max ? '<br>ლიმიტი: ' + esc(pr.max) : ''}<br><small style="color:#9aa3ae">OpenStreetMap</small>`;
   openPop([c.lng, c.lat], el);
@@ -1050,9 +1050,10 @@ async function loadCams() {
 // Send my cameras: copy their coordinates so they can be added to the shared list
 $('shareCams').onclick = async () => {
   if (!userCams.length) { toast('ჯერ კამერა არ გაქვს დამატებული'); return; }
-  const txt = 'GeoNav კამერები: ' + userCams.map(c => `${c.lat.toFixed(6)},${c.lng.toFixed(6)}`).join(' ; ');
-  try { await navigator.clipboard.writeText(txt); toast('დაკოპირდა. ჩასვი ჩატში და გამომიგზავნე', 5000); }
-  catch { prompt('დააკოპირე ეს ტექსტი:', txt); }
+  const txt = userCams.map(c => `${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}`).join('\n');
+  const o = $('camsOut'); o.hidden = false; o.value = txt; o.rows = userCams.length + 1; // visible: copy it, or just take a photo
+  o.focus(); o.select();
+  try { await navigator.clipboard.writeText(txt); toast('დაკოპირდა', 2500); } catch {}
 };
 $('camBtn').onclick = () => $('addCam').click();
 $('toggleCams').onclick = () => { camsOn = !camsOn; store.set('camsOn', camsOn); drawCams(); };
