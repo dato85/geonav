@@ -1006,6 +1006,30 @@ function chargerPopup(p) {
   el.querySelector('button').onclick = () => { closePop(); setDestination(p.lat, p.lng, p.name || 'დამტენი', 'დამტენი', true); };
   openPop([p.lng, p.lat], el);
 }
+/* Nearby chargers list: closest first, tap to go */
+let chgR = store.get('chgR', 10);
+async function openChgList() {
+  closeSettings(); $('chgPanel').hidden = $('setBg').hidden = false;
+  document.querySelectorAll('#chgR button').forEach(b => b.classList.toggle('on', +b.dataset.r === chgR));
+  const ul = $('chgUl'); ul.innerHTML = '<li class="empty">ვეძებ…</li>';
+  const pts = await loadChargers(), from = me || map.getCenter();
+  const list = pts.map(p => ({ p, d: dist(from, p) })).filter(x => x.d <= chgR * 1000).sort((a, b) => a.d - b.d).slice(0, 60);
+  if (!me) toast('GPS ჯერ არ არის: მანძილი რუკის ცენტრიდანაა');
+  ul.innerHTML = list.length ? '' : `<li class="empty">${chgR} კმ-ში დამტენი ვერ მოიძებნა. აირჩიე მეტი მანძილი.</li>`;
+  for (const { p, d } of list) {
+    const tesla = /tesla/i.test(p.name + ' ' + p.op);
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="ic ${tesla ? 't' : ''}">${BOLT}</span><span class="tx"><b></b><small></small></span><span class="km">${fmtDist(d)}</span>`;
+    li.querySelector('b').textContent = p.name;
+    li.querySelector('small').textContent = [p.op && p.op !== p.name ? p.op : '', p.plugs].filter(Boolean).join(' · ') || (p.src === 'ocm' ? 'Open Charge Map' : 'OpenStreetMap');
+    li.onclick = () => { closeChgList(); setDestination(p.lat, p.lng, p.name || 'დამტენი', 'დამტენი', true); };
+    ul.appendChild(li);
+  }
+}
+function closeChgList() { $('chgPanel').hidden = $('setBg').hidden = true; }
+$('chgBtn').onclick = openChgList;
+$('closeChg').onclick = closeChgList;
+document.querySelectorAll('#chgR button').forEach(b => b.onclick = () => { chgR = +b.dataset.r; store.set('chgR', chgR); openChgList(); });
 $('toggleChargers').onclick = () => { chargersOn = !chargersOn; store.set('chargersOn', chargersOn); drawChargers(); };
 async function countChargersOnRoute() {
   if (!route) return;
@@ -1173,7 +1197,7 @@ applyTheme(); setInterval(applyTheme, 5 * 60 * 1000);
 function openSettings() { $('settings').hidden = $('setBg').hidden = false; $('ocmKey').value = store.get('ocmKey', '') || ''; }
 function closeSettings() { $('settings').hidden = $('setBg').hidden = true; }
 $('gear').onclick = openSettings;
-$('closeSet').onclick = $('setBg').onclick = closeSettings;
+$('closeSet').onclick = closeSettings; $('setBg').onclick = () => { closeSettings(); closeChgList(); };
 $('ocmKey').onchange = () => {
   const k = $('ocmKey').value.trim(); store.set('ocmKey', k || null);
   localStorage.removeItem('ocm_chargers'); chargers = null; drawChargers();

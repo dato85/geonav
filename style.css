@@ -204,3 +204,16 @@ body.nav #spd{bottom:96px}#street{bottom:96px;font-size:18px;padding:6px 20px}
 #man .lanes i{width:32px;height:32px}#man .lanes svg{width:24px;height:24px}
 body.day #man .main{background:#56606f}body.day #man .then{background:#4a5361}body.day #man .lanes{background:#4f5866}
 @media (max-width:640px){#man .d{font-size:28px}#manIcon svg{width:44px;height:44px}}
+
+/* Nearby chargers */
+#chgPanel{position:absolute;right:16px;top:16px;bottom:16px;width:min(460px,calc(100% - 32px));z-index:1600;overflow:auto;padding:18px;display:flex;flex-direction:column;gap:12px}
+#chgR{align-self:stretch}#chgR button{flex:1}
+#chgUl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+#chgUl li{display:flex;align-items:center;gap:12px;background:var(--s2);border-radius:14px;padding:12px 14px;cursor:pointer;min-height:64px}
+#chgUl li .ic{width:38px;height:38px;border-radius:10px;background:#16a34a;display:grid;place-items:center;flex:none;border:2px solid #fff}
+#chgUl li .ic.t{background:#e31937}
+#chgUl li .ic svg{width:22px;height:22px}
+#chgUl li .tx{flex:1;min-width:0}#chgUl li b{display:block;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chgUl li small{display:block;font-size:14px;color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chgUl li .km{font-size:20px;font-weight:800;white-space:nowrap}
+#chgUl .empty{background:none;color:var(--m);cursor:default}
