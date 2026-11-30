@@ -193,13 +193,19 @@ if (pair) {
     $('dq').value = t; if (!(await fromText(t))) { if (t.trim()) search(t.trim()); else $('dMsg').textContent = 'ბუფერი ცარიელია'; }
   };
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) $('mic').hidden = true;
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  // iPhone: Apple's speech service has no Georgian, so use the keyboard's own mic (Gboard understands Georgian)
+  if (!SR || ios) $('mic').onclick = () => {
+    $('dq').focus();
+    $('dMsg').innerHTML = 'iPhone ქართულ ხმას თვითონ ვერ ცნობს. კლავიატურაზე ქართული <b>Gboard</b> აირჩიე და მის <b>მიკროფონს</b> დააჭირე: თქვი მისამართი და ის აქ ჩაიწერება.';
+  };
   else $('mic').onclick = () => {
     const r = new SR(); r.lang = 'ka-GE'; r.interimResults = false; r.maxAlternatives = 1;
     $('mic').classList.add('rec'); $('dMsg').textContent = 'თქვი, სად მიდიხარ…';
-    r.onresult = e => { const t = e.results[0][0].transcript; $('dq').value = t; $('dMsg').textContent = ''; search(t); };
+    let got = false;
+    r.onresult = e => { got = true; const t = e.results[0][0].transcript; $('dq').value = t; $('dMsg').textContent = ''; search(t); };
     r.onerror = e => { $('dMsg').textContent = e.error === 'not-allowed' ? 'მიკროფონის ნება არ მისცე' : e.error === 'language-not-supported' ? 'ამ ტელეფონს ქართული ხმა არ აქვს. გამოიყენე კლავიატურის მიკროფონი (Gboard).' : 'ვერ გავიგე, სცადე თავიდან'; };
-    r.onend = () => $('mic').classList.remove('rec');
+    r.onend = () => { $('mic').classList.remove('rec'); if (!got && $('dMsg').textContent === 'თქვი, სად მიდიხარ…') $('dMsg').textContent = 'ვერ გავიგე. სცადე თავიდან ან ჩაწერე.'; };
     try { r.start(); } catch { $('mic').classList.remove('rec'); }
   };
   $('send').onclick = async () => {
