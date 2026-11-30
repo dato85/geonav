@@ -20,7 +20,7 @@ async function overpassPost(q) { // try free public mirrors in turn
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
 const OCM = 'https://api.openchargemap.io/v3/poi/';
-const CAM_WARN_M = 400, OFF_ROUTE_M = 60, CHG_NEAR_ROUTE_M = 500;
+const CAM_WARN_M = 150, OFF_ROUTE_M = 60, CHG_NEAR_ROUTE_M = 500;
 
 const $ = id => document.getElementById(id);
 const store = {
