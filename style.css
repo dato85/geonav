@@ -335,3 +335,14 @@ body.day #man .main{background:#56606f}body.day #man .then{background:#4a5361}bo
   .dhand .dt .dh{width:46px;height:46px;padding:6px}
   #ytMini{max-width:calc(100vw - 180px);top:auto;bottom:90px}
 }
+
+/* Phone GPS link */
+#linkPanel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(620px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;z-index:1600;padding:18px;display:flex;flex-direction:column;gap:12px}
+.lkrow{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+#qr{background:#fff;border-radius:12px;padding:10px;width:236px;height:236px;flex:none;display:grid;place-items:center;color:#111;font-size:13px;text-align:center}
+#qr svg,#qr img{width:216px;height:216px;display:block}
+.lksteps{margin:0;padding-left:22px;font-size:17px;flex:1;min-width:200px}.lksteps li{margin:6px 0}
+.lkurl{font-family:monospace;font-size:13px;color:var(--m);word-break:break-all;user-select:text;-webkit-user-select:text}
+.lkbtns{display:flex;gap:10px}.lkbtns .btn{flex:1}
+#phoneDot{position:absolute;top:-4px;right:-4px;font-style:normal;font-size:18px;background:var(--p);border-radius:50%;width:30px;height:30px;display:grid;place-items:center}
+#spd .now{position:relative}

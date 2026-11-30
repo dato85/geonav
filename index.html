@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="style.css?v=55">
+<link rel="stylesheet" href="style.css?v=56">
 </head>
 <body>
 <div id="map"></div>
@@ -70,6 +70,14 @@
   <p class="hint">ჩაწერე რამდენი % გიჩვენებს მანქანა. აპი მგზავრობისას თვითონ აკლებს და გაჩვენებს, რამდენი დაგრჩება ჩასვლისას.</p>
   <button class="btn go" id="batOk">შენახვა</button>
 </div>
+<div id="linkPanel" class="card" hidden>
+  <div class="shead"><b>📱 ტელეფონის GPS</b><button class="btn sq" id="closeLink"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="lkrow"><div id="qr"></div><ol class="lksteps"><li>ტელეფონის კამერით დაასკანერე ეს კოდი</li><li>გახსნილ გვერდზე დააჭირე „დაწყებას“ და მისცე მდებარეობის ნება</li><li>ტელეფონი გვერდით დადე, გვერდი გახსნილი დატოვე</li></ol></div>
+  <div class="lkurl" id="lkUrl"></div>
+  <div class="fstat" id="lkSt">–</div>
+  <p class="hint">ტელეფონი რომ გაითიშება, აპი თვითონ დაუბრუნდება მანქანის GPS-ს. კოდი ერთხელ სჭირდება: შემდეგ ტელეფონზე იგივე გვერდს გახსნი.</p>
+  <div class="lkbtns"><button class="btn" id="lkNew">ახალი კოდი</button><button class="btn" id="lkOff">გამორთვა</button></div>
+</div>
 <div id="chgPanel" class="card" hidden>
   <div class="shead"><b>⚡ ახლო დამტენები</b><button class="btn sq" id="closeChg"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="seg" id="chgR"><button data-r="5">5 კმ</button><button data-r="10">10 კმ</button><button data-r="25">25 კმ</button><button data-r="50">50 კმ</button></div>
@@ -103,6 +111,7 @@
     <div class="srow"><span id="myCamsInfo">ჩემი კამერები: 0</span><button class="btn small end" id="clearCams">ყველას წაშლა</button></div>
     <button class="btn srowb" id="shareCams">ჩემი კამერების კოორდინატები</button>
     <textarea id="camsOut" readonly hidden style="width:100%;font-size:22px;font-weight:700;background:var(--s2);color:var(--t);border:1px solid var(--line);border-radius:12px;padding:10px;font-family:monospace;user-select:text;-webkit-user-select:text"></textarea>
+    <button class="btn srowb" id="linkBtn">📱 ტელეფონის GPS (უფრო ზუსტი)</button>
     <button class="btn srowb" id="funBtn">🎮 გართობა: YouTube, ჭადრაკი, ნარდი, დომინო</button>
     <button class="btn srowb" id="fs">სრული ეკრანი</button>
     <div class="shint" style="text-align:left;user-select:text;-webkit-user-select:text">Tesla-ში სრულ ეკრანზე გასახსნელად (P-ზე მდგომმა) ბრაუზერის მისამართში ჩაწერე:<br><b style="font-size:17px;color:var(--t);word-break:break-all">youtube.com/redirect?q=dato85.github.io/geonav</b><br>უკუსვლის შემდეგ ნავიგაცია თავისით გაგრძელდება, თუ ბრაუზერს ხელახლა გახსნი.</div>
@@ -116,7 +125,7 @@
 
 
 <!-- Speed + limit -->
-<div id="spd" hidden><div class="now card"><b id="speed">0</b><span>კმ/სთ</span></div><div id="lim" class="lim" hidden></div></div>
+<div id="spd" hidden><div class="now card"><b id="speed">0</b><span>კმ/სთ</span><i id="phoneDot" hidden>📱</i></div><div id="lim" class="lim" hidden></div></div>
 <div id="street" class="card" hidden></div>
 
 <!-- ETA bar (navigating) -->
@@ -134,6 +143,6 @@
 <div id="toast" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js" crossorigin=""></script>
-<script src="app.js?v=54"></script>
+<script src="link.js?v=1"></script><script src="app.js?v=55"></script>
 </body>
 </html>

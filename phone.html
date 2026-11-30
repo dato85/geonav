@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101317">
+<title>GeoNav · ტელეფონის GPS</title>
+<style>
+:root{--bg:#101317;--s2:#1f242c;--t:#f4f6f8;--m:#9aa3ae;--a:#2f7bff;--g:#2fbf71;--r:#ff4d55}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--t);font:17px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:24px 18px calc(24px + env(safe-area-inset-bottom))}
+h1{font-size:22px;margin:4px 0 18px;text-align:center}
+.ring{width:210px;height:210px;border-radius:50%;display:grid;place-items:center;background:var(--s2);margin:8px 0 18px;position:relative}
+.ring::before{content:'';position:absolute;inset:-6px;border-radius:50%;border:6px solid #2a3038}
+.ring.on::before{border-color:var(--g);animation:p 2s infinite}
+.ring.warn::before{border-color:#ffb547}
+@keyframes p{50%{opacity:.45}}
+.ring b{font-size:40px;font-weight:800;line-height:1;text-align:center}.ring small{display:block;color:var(--m);font-size:14px;font-weight:400;margin-top:6px}
+#st{font-size:19px;font-weight:700;text-align:center;min-height:28px}
+.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;width:100%;max-width:420px;margin:16px 0}
+.grid div{background:var(--s2);border-radius:14px;padding:10px;text-align:center}.grid b{display:block;font-size:20px}.grid span{font-size:12px;color:var(--m)}
+button{font:inherit;font-weight:700;border:0;border-radius:16px;min-height:60px;width:100%;max-width:420px;background:var(--a);color:#fff;font-size:20px;cursor:pointer}
+button.sec{background:var(--s2);color:var(--t);font-size:16px;min-height:50px;margin-top:10px}
+.tip{color:var(--m);font-size:14px;max-width:420px;margin-top:18px}
+.tip li{margin:4px 0}
+</style>
+</head>
+<body>
+<h1>📱 ტელეფონის GPS → მანქანის ეკრანი</h1>
+<div class="ring" id="ring"><div><b id="big">–</b><small id="bigS">სიზუსტე</small></div></div>
+<div id="st">დააჭირე „დაწყებას“</div>
+<div class="grid"><div><b id="spd">–</b><span>კმ/სთ</span></div><div><b id="sent">0</b><span>გაგზავნილი</span></div><div><b id="srv">0/3</b><span>სერვერი</span></div></div>
+<button id="go">▶ დაწყება</button>
+<button class="sec" id="stop" hidden>■ გაჩერება</button>
+<ul class="tip">
+  <li>ეს გვერდი გახსნილი დატოვე. ეკრანი თავისით არ ჩაქრება.</li>
+  <li>სხვა აპზე თუ გადახვალ, ტელეფონი GPS-ის გაგზავნას შეაჩერებს და მანქანა ისევ საკუთარ მდებარეობაზე გადავა.</li>
+  <li>მდებარეობა დაშიფრულია. მას მხოლოდ შენი მანქანა ხედავს.</li>
+</ul>
+<script src="link.js?v=1"></script>
+<script>
+const $ = id => document.getElementById(id);
+let pair = null;
+const h = location.hash.slice(1);
+if (h.includes('.')) { const [id, key] = h.split('.'); pair = { id, key }; localStorage.setItem('gnPair', JSON.stringify(pair)); }
+else try { pair = JSON.parse(localStorage.getItem('gnPair')); } catch {}
+if (!pair) { $('st').textContent = 'ჯერ მანქანაში გახსენი პარამეტრები → „ტელეფონის GPS“ და დაასკანერე QR-კოდი'; $('go').hidden = true; }
+
+let link = null, watch = null, lock = null, sent = 0, lastFix = 0;
+async function wake() { try { if ('wakeLock' in navigator) lock = await navigator.wakeLock.request('screen'); } catch {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && watch != null) wake(); });
+function state() {
+  const up = link ? link.up() : 0; $('srv').textContent = up + '/3';
+  const fresh = Date.now() - lastFix < 5000;
+  $('ring').className = 'ring ' + (watch == null ? '' : up && fresh ? 'on' : 'warn');
+  if (watch != null) $('st').textContent = !fresh ? 'GPS-ს ველოდები…' : up ? '✓ მანქანას ეგზავნება' : 'ინტერნეტს ვუკავშირდები…';
+}
+setInterval(state, 1000);
+$('go').onclick = async () => {
+  if (!('geolocation' in navigator)) { $('st').textContent = 'ამ ბრაუზერს GPS არ აქვს'; return; }
+  link = link || await GeoLink.sender(pair, state);
+  wake();
+  watch = navigator.geolocation.watchPosition(async p => {
+    const c = p.coords; lastFix = Date.now();
+    $('big').textContent = Math.round(c.accuracy) + ' მ';
+    $('spd').textContent = c.speed != null && !isNaN(c.speed) ? Math.round(c.speed * 3.6) : '–';
+    const n = await link.send({ la: +c.latitude.toFixed(7), ln: +c.longitude.toFixed(7), ac: Math.round(c.accuracy * 10) / 10, sp: c.speed, hd: c.heading, al: c.altitude });
+    if (n) $('sent').textContent = ++sent;
+    state();
+  }, e => { $('st').textContent = 'GPS: ' + (e.code === 1 ? 'ნება არ მისცე? ბრაუზერის პარამეტრებში ჩართე მდებარეობა' : e.message); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+  $('go').hidden = true; $('stop').hidden = false; state();
+};
+$('stop').onclick = () => {
+  if (watch != null) navigator.geolocation.clearWatch(watch); watch = null;
+  try { lock && lock.release(); } catch {} lock = null;
+  $('go').hidden = false; $('stop').hidden = true; $('st').textContent = 'გაჩერებულია'; state();
+};
+</script>
+</body>
+</html>
