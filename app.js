@@ -1260,7 +1260,7 @@ function linkStatus() {
   const OTI = { badkey: '⚠ OwnTracks-იდან შეტყობინება მოვიდა, მაგრამ დაშიფვრის გასაღები არ ემთხვევა. Secret encryption key ზუსტად გადაწერე', plain: '⚠ OwnTracks დაკავშირებულია, მაგრამ დაშიფვრის გარეშე. ჩაწერე Secret encryption key', stale: '⚠ OwnTracks-იდან ძველი მდებარეობა მოვიდა. ტელეფონის საათი შეამოწმე', nonacl: '⚠ დაშიფვრის მოდული ვერ ჩაიტვირთა, გვერდი განაახლე' };
   if (otInfo && OTI[otInfo] && Date.now() - otInfoT < 60000) { $('lkSt').textContent = OTI[otInfo]; return; }
   $('lkSt').textContent = phoneOn ? `✓ ტელეფონი დაკავშირებულია · სიზუსტე ${me && me.acc ? Math.round(me.acc) + ' მ' : '–'}`
-    : !pair ? 'გამორთულია' : up ? 'ტელეფონს ველოდები…' : 'ინტერნეტს ვუკავშირდები…';
+    : !pair ? 'გამორთულია' : (up ? 'ტელეფონს ველოდები…' : 'ინტერნეტს ვუკავშირდები…') + (lkMode === 'ot' ? ` · OwnTracks-ის სერვერთან (emqx) კავშირი: ${otRx && otRx.up() ? '✓ არის' : '✗ არ არის'} · ვუსმენ: owntracks/gn${pair.id}/phone` : '');
 }
 let qrLib = null;
 function loadQr() {
