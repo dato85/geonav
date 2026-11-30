@@ -20,7 +20,7 @@ async function overpassPost(q) { // try free public mirrors in turn
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
 const OCM = 'https://api.openchargemap.io/v3/poi/';
-const CAM_WARN_M = 150, OFF_ROUTE_M = 60, CHG_NEAR_ROUTE_M = 500;
+const CAM_WARN_M = 150, OFF_ROUTE_M = 35, CHG_NEAR_ROUTE_M = 500;
 
 const $ = id => document.getElementById(id);
 const store = {
@@ -352,7 +352,7 @@ $('searchForm').onsubmit = async e => {
     q, format: 'jsonv2', limit: 8, addressdetails: 1, 'accept-language': 'ka,en', countrycodes: 'ge',
     viewbox: `${c.lng - 0.5},${c.lat + 0.5},${c.lng + 0.5},${c.lat - 0.5}`
   });
-  const ul = $('results'); ul.innerHTML = '<li>ვეძებ…</li>'; ul.hidden = false; $('dstBox').hidden = true;
+  const ul = $('results'); ul.innerHTML = '<li>ვეძებ…</li>'; ul.hidden = false; $('dstBox').hidden = true; document.body.classList.remove('route');
   try {
     let res = await (await fetch(NOMINATIM + '?' + params)).json();
     if (!res.length) { params.delete('countrycodes'); await new Promise(r => setTimeout(r, 1100)); res = await (await fetch(NOMINATIM + '?' + params)).json(); }
@@ -379,7 +379,7 @@ $('q').addEventListener('input', () => {
       const u = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}&bbox=40.0,41.0,46.8,43.6`;
       const js = await (await fetch(u)).json();
       if (my !== sugN || $('q').value.trim() !== q) return;
-      const ul = $('results'); ul.innerHTML = ''; ul.hidden = false; $('dstBox').hidden = true;
+      const ul = $('results'); ul.innerHTML = ''; ul.hidden = false; $('dstBox').hidden = true; document.body.classList.remove('route');
       if (!js.features.length) { ul.innerHTML = '<li>ვერ მოიძებნა · დააჭირე ძებნას</li>'; return; }
       for (const f of js.features) {
         const p = f.properties, [lng, lat] = f.geometry.coordinates;
@@ -449,7 +449,7 @@ map.on('contextmenu', e => longPress(e.lngLat));
   map.on('touchend', cancel); map.on('touchcancel', cancel); map.on('dragstart', cancel); map.on('zoomstart', cancel); map.on('rotatestart', cancel);
 }
 /* ---------- Routing (OSRM) ---------- */
-let route = null, dest = null, stepIdx = 0, lastReroute = 0;
+let route = null, dest = null, stepIdx = 0, lastReroute = 0, offCount = 0, routing = false;
 // A building's main entrance (OSM entrance=main/yes) near the found point, so the route ends at the door, not the back street
 async function findEntrance(lat, lng) {
   const q = `[out:json][timeout:6];node(around:90,${lat.toFixed(6)},${lng.toFixed(6)})["entrance"~"^(main|yes|home)$"];out;`;
@@ -481,7 +481,7 @@ async function setDestination(lat, lng, name, addr = '', exact = false) {
   if (dragHint < 3) { dragHint++; store.set('dragHint', dragHint); setTimeout(() => toast('წითელი ნიშნული შეგიძლია გადაათრიო ზუსტ ადგილზე', 4000), 2600); }
   $('dstName').textContent = name; $('dstAddr').textContent = addr;
   $('rDist').textContent = $('rTime').textContent = $('rEta').textContent = '…';
-  $('dstBox').hidden = false; $('chgOnRoute').hidden = true;
+  $('dstBox').hidden = false; $('chgOnRoute').hidden = true; document.body.classList.add('route');
   if (!me) { map.easeTo({ center: [lng, lat], zoom: 15 }); toast('ველოდები GPS-ს, მერე გამოჩნდება მარშრუტი', 4000); waitForGps(); return; }
   await calcRoute(true);
 }
@@ -491,33 +491,77 @@ function waitForGps() {
 let routes = [];
 async function calcRoute(fit, reroute) {
   if (!me || !dest) return;
+  routing = true;
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 8000);
   try {
-    const url = `${OSRM}${me.lng},${me.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true&alternatives=${navigating ? 'false' : '3'}`;
-    const j = await (await fetch(url)).json();
+    // when driving, start the new route in the direction you are already going (no U-turn suggestions)
+    const brg = navigating && (me.speed || 0) > 2 ? `&bearings=${Math.round(heading) % 360},60;` : '';
+    const url = `${OSRM}${me.lng},${me.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true&alternatives=3${brg}`;
+    if (reroute) toast('ახალ გზას ვეძებ…', 1500);
+    const j = await (await fetch(url, { signal: ac.signal })).json();
     if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code);
     routes = j.routes;
     selectRoute(0, fit);
     if (reroute) { toast('მარშრუტი გადაითვალა', 3000); beep(2, 660); }
-  } catch (err) { toast('მარშრუტი ვერ მოიძებნა: ' + err.message, 4000); }
+    if (routes.length < 3) addViaAlts(routes[0], brg); // OSRM often gives no alternatives: look for more in the background
+  } catch (err) { toast('მარშრუტი ვერ მოიძებნა: ' + (err.name === 'AbortError' ? 'ინტერნეტი ნელია' : err.message), 4000); if (reroute) lastReroute = Date.now() - 3000; }
+  finally { clearTimeout(to); routing = false; }
 }
-function selectRoute(idx, fit) {
-  route = routes[idx]; stepIdx = 0; voice.played.clear(); doneFrac = 0; setDone(0); anim.fFrom = anim.fTo = 0;
-  const alts = [], lbls = [];
-  if (!navigating) routes.forEach((r, k) => { // alternatives: grey, tap to choose
+// Extra alternatives: route through a point to the left / right of the main route, keep the ones that are really different
+function mergeLegs(r) {
+  if (r.legs.length < 2) return r;
+  const steps = [];
+  r.legs.forEach((l, i) => l.steps.forEach(st => {
+    if (i < r.legs.length - 1 && st.maneuver.type === 'arrive') return;
+    if (i > 0 && st.maneuver.type === 'depart') return;
+    steps.push(st);
+  }));
+  return { ...r, legs: [{ steps }] };
+}
+async function addViaAlts(main, brg) {
+  const mine = main, c = main.geometry.coordinates;
+  if (main.distance < 1200) return;
+  const [ax, ay] = c[0], [bx, by] = c[c.length - 1], [mx, my] = c[Math.floor(c.length / 2)];
+  const kx = Math.cos(my * Math.PI / 180), dx = (bx - ax) * kx, dy = by - ay, L = Math.hypot(dx, dy) || 1e-9;
+  const off = Math.min(0.22 * L, 0.045); // degrees (~5 km max)
+  const vias = [1, -1].map(sgn => [mx + sgn * (-dy / L) * off / kx, my + sgn * (dx / L) * off]);
+  const mainP = c.filter((_, i) => i % 4 === 0).map(([x, y]) => proj(y, x));
+  for (const [vx, vy] of vias) {
+    try {
+      const url = `${OSRM}${ax},${ay};${vx.toFixed(6)},${vy.toFixed(6)};${bx},${by}?overview=full&geometries=geojson&steps=true&continue_straight=true${brg ? brg + ';' : ''}`;
+      const j = await (await fetch(url)).json();
+      if (routes[0] !== mine || j.code !== 'Ok' || !j.routes.length) continue;
+      const r = mergeLegs(j.routes[0]);
+      if (r.duration > main.duration * 1.45 || r.legs[0].steps.some(st => st.maneuver.modifier === 'uturn')) continue;
+      const pts = r.geometry.coordinates.filter((_, i) => i % 4 === 0), tol = 30 / pxToM(my);
+      const shared = pts.filter(([x, y]) => { const P = proj(y, x); return mainP.some(Q => Math.abs(P.x - Q.x) < tol && Math.abs(P.y - Q.y) < tol); }).length / pts.length;
+      const dupe = routes.some(o => Math.abs(o.distance - r.distance) < 80 && Math.abs(o.duration - r.duration) < 30);
+      if (shared > 0.75 || dupe) continue;
+      routes.push(r); drawAlts();
+    } catch {}
+  }
+}
+function drawAlts() {
+  const idx = routes.indexOf(route), alts = [], lbls = [];
+  routes.forEach((r, k) => { // alternatives: grey, tap to choose
     if (k === idx) return;
     alts.push({ type: 'Feature', properties: { k }, geometry: r.geometry });
     const c = r.geometry.coordinates, diff = Math.round((r.duration - route.duration) / 60);
     lbls.push({ type: 'Feature', properties: { label: `${diff > 0 ? '+' : ''}${diff} წთ · ${fmtDist(r.distance)}` }, geometry: { type: 'Point', coordinates: c[Math.floor(c.length / 2)] } });
   });
   setSrc('alts', FC(alts)); setSrc('altlbl', FC(lbls));
+  $('alts').hidden = routes.length < 2 || navigating;
+  $('alts').innerHTML = routes.map((r, k) => `<button class="btn small ${k === idx ? 'on' : ''}" data-k="${k}">${fmtTime(r.duration)}<small>${fmtDist(r.distance)}</small></button>`).join('');
+  $('alts').querySelectorAll('button').forEach(b => b.onclick = () => selectRoute(+b.dataset.k, false));
+}
+function selectRoute(idx, fit) {
+  route = routes[idx]; stepIdx = 0; voice.played.clear(); doneFrac = 0; setDone(0); anim.fFrom = anim.fTo = 0;
+  drawAlts();
   setSrc('route', FC([{ type: 'Feature', properties: {}, geometry: route.geometry }]));
   if (fit) fitRoute();
   $('rDist').textContent = fmtDist(route.distance);
   $('rTime').textContent = fmtTime(route.duration);
   $('rEta').textContent = fmtClock(route.duration);
-  $('alts').hidden = routes.length < 2 || navigating;
-  $('alts').innerHTML = routes.map((r, k) => `<button class="btn small ${k === idx ? 'on' : ''}" data-k="${k}">${fmtTime(r.duration)}<small>${fmtDist(r.distance)}</small></button>`).join('');
-  $('alts').querySelectorAll('button').forEach(b => b.onclick = () => selectRoute(+b.dataset.k, false));
   countChargersOnRoute();
   if (navigating) updateNav();
 }
@@ -537,19 +581,21 @@ function clearAll() {
   route = dest = null; routes = [];
   setSrc('route', FC()); setSrc('alts', FC()); setSrc('altlbl', FC());
   destMarker && destMarker.remove(); destMarker = null;
-  $('dstBox').hidden = true; $('q').value = '';
+  $('dstBox').hidden = true; $('q').value = ''; document.body.classList.remove('route');
 }
 $('clearRoute').onclick = clearAll;
 $('startNav').onclick = () => {
   if (!route) { toast('ჯერ მარშრუტი არ არის'); return; }
   navigating = true; zoomBias = 0; document.body.classList.add('nav'); drawChargers(); drawCams(); lastLayerRedraw = Date.now();
-  setSrc('alts', FC()); setSrc('altlbl', FC()); $('alts').hidden = true; closePop();
+  drawAlts(); closePop();
   $('man').hidden = $('eta').hidden = false;
   follow = false; setFollow(true); unlockAudio();
   if (me) glideTo(me.lat, me.lng, heading, null);
   updateNav();
 };
 let lastLayerRedraw = 0;
+// While driving: look again for the fastest way + alternatives every 3 minutes (grey lines, tap one to switch)
+setInterval(() => { if (navigating && !routing && !demo && me && dest) calcRoute(false, false); }, 180000);
 function stopNav() {
   stopDemo();
   const was = navigating;
@@ -650,7 +696,7 @@ function limitNear(p, hdg, moving) {
   return bw.tag || defaultLimit(bw.hw, isUrban(p, P));
 }
 function showLimit() { const v = camLimit || roadLimit; $('lim').hidden = !v; $('lim').textContent = v || ''; }
-const SNAP_M = 40;
+const SNAP_M = 30;
 const pxToM = lat => 40075016 * Math.cos(lat * Math.PI / 180) / WS;
 function routePts() {
   if (projCache.r !== route) {
@@ -681,8 +727,9 @@ function updateNav() {
   if (!route || !me) return;
   if (Date.now() - lastLayerRedraw > 60000) { lastLayerRedraw = Date.now(); drawChargers(); drawCams(); }
   const off = me.off ?? distToRoute(me);
-  if (off > OFF_ROUTE_M && me.acc < 60 && Date.now() - lastReroute > 15000) { // skip on jumpy Wi-Fi location
-    lastReroute = Date.now(); calcRoute(false, true); return;
+  offCount = off > OFF_ROUTE_M && me.acc < 50 ? offCount + 1 : 0; // 2 fixes in a row off the line (~2 s) = you turned off
+  if (offCount >= 2 && !routing && Date.now() - lastReroute > 5000) {
+    lastReroute = Date.now(); offCount = 0; calcRoute(false, true); return;
   }
   const steps = route.legs[0].steps;
   if (stepIdx === 0) stepIdx = 1; // step 0 is "depart"; show the first real manoeuvre

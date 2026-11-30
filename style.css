@@ -137,7 +137,7 @@ body.day .btn.rnd.on svg{color:#fff}
 .saveas{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--m);flex-wrap:wrap}
 .saveas .btn{background:var(--s2)}
 .pinfo{display:flex;flex-direction:column;min-width:0}.pinfo small{color:var(--m);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
-#ov:has(#dstBox:not([hidden])) .places{display:none}
+
 .alts{display:flex;gap:8px;flex-wrap:wrap}
 .alts .btn{flex:1;flex-direction:column;gap:2px;min-height:58px;background:var(--s2);font-size:18px}
 .alts .btn small{font-size:13px;font-weight:400;opacity:.8}
@@ -163,3 +163,25 @@ body.day .btn.rnd.on svg{color:#fff}
 .cdot.on{border-color:var(--t);box-shadow:0 0 0 3px var(--a)}
 #spd.over .now{background:var(--red);border-color:var(--red)}
 #spd.over .now b,#spd.over .now span{color:#fff}
+
+/* Route preview: compact panel */
+body.route .places{display:none}
+body.route #ov{padding:12px;gap:10px;width:min(380px,calc(100% - 112px))}
+body.route #searchForm{height:48px}body.route #q{font-size:18px}
+body.route .dst{font-size:22px}body.route .adr{font-size:14px;margin-top:-6px}
+body.route .nums{padding:8px 14px}body.route .nums b{font-size:21px}body.route .nums span{font-size:12px}
+body.route .alts .btn{min-height:46px;font-size:16px}
+body.route .saveas{font-size:13px}body.route .saveas .btn{min-height:40px;font-size:15px}
+body.route .btn.go{min-height:58px;font-size:22px}body.route #dstBox .row .btn.sq{width:58px;min-height:58px}
+#dstBox .row{display:flex;gap:10px}
+/* Navigation: slimmer bottom bar */
+#eta{height:64px;gap:20px;padding:0 10px 0 20px;border-radius:18px}
+#eta .arr{font-size:28px}#eta .arr small{font-size:12px;margin-top:2px}
+#eta .rest{font-size:18px}#eta .rest b{font-size:20px}
+#eta .bt .btn{min-height:48px;font-size:17px}#eta .bt .btn.sq{width:48px}
+body.nav #spd{bottom:96px}#street{bottom:96px;font-size:18px;padding:6px 20px}
+@media (max-width:640px){
+  #eta{height:auto;padding:8px 10px;gap:6px 14px}
+  #eta .arr{font-size:24px}
+  body.nav #spd{bottom:124px}
+}
