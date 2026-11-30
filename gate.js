@@ -2,7 +2,7 @@
    The owner's phone (admin.html, holding the private key) signs a pass for this exact browser;
    the pass travels over the same public MQTT brokers as the phone GPS and is checked here with the public key. */
 (async () => {
-  const OWNER_PUB = ''; // the owner's public key (made on the owner's phone in admin.html); empty = no lock yet
+  const OWNER_PUB = 'BMBvE3-nkYKqqJh0YgrhZXrIqQqCg45U8FBbUng79z-pDsCsgE-r1vxnFFEjxg2cIon_oUoSFfthwqvCd6WmBbc'; // the owner's public key (made on the owner's phone in admin.html); empty = no lock yet
   const APP = ['link.js?v=4', 'app.js?v=57'];
   const te = new TextEncoder(), td = new TextDecoder();
   const b64e = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
