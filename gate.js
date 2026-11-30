@@ -35,10 +35,11 @@
   const el = document.createElement('div'); el.id = 'gate'; el.dataset.u = url;
   el.innerHTML = `<div class="gbox"><div class="gico">🔒</div><h1>პირადი ნავიგაცია</h1>
     <p>${pay && pay.expired ? 'დაშვების ვადა გავიდა. ' : ''}გასახსნელად მფლობელმა ეს კოდი თავისი ტელეფონით უნდა დაასკანეროს.</p>
-    <div id="gqr">…</div><div class="gst" id="gst">ინტერნეტს ვუკავშირდები…</div></div>`;
+    <div id="gqr">…</div><div class="gst" id="gst">ინტერნეტს ვუკავშირდები…</div>
+    <a class="gph" href="phone.html">📍 ტელეფონიდან მისამართის გაგზავნა →</a></div>`;
   document.body.appendChild(el);
   const st = document.createElement('style');
-  st.textContent = '#gate{position:fixed;inset:0;z-index:99999;background:#101317;color:#f4f6f8;display:grid;place-items:center;font-family:system-ui,sans-serif;text-align:center}.gbox{max-width:520px;padding:24px}.gico{font-size:54px}#gate h1{margin:6px 0 8px;font-size:30px}#gate p{color:#9aa3ae;font-size:18px;margin:0 0 18px}#gqr{background:#fff;border-radius:14px;padding:12px;width:290px;height:290px;margin:0 auto;display:grid;place-items:center;color:#111}#gqr svg{width:266px;height:266px}.gst{margin-top:16px;font-size:17px;color:#9aa3ae}.gst.ok{color:#2fbf71;font-weight:700}';
+  st.textContent = '#gate{position:fixed;inset:0;z-index:99999;background:#101317;color:#f4f6f8;display:grid;place-items:center;font-family:system-ui,sans-serif;text-align:center}.gbox{max-width:520px;padding:24px}.gico{font-size:54px}#gate h1{margin:6px 0 8px;font-size:30px}#gate p{color:#9aa3ae;font-size:18px;margin:0 0 18px}#gqr{background:#fff;border-radius:14px;padding:12px;width:290px;height:290px;margin:0 auto;display:grid;place-items:center;color:#111}#gqr svg{width:266px;height:266px}.gst{margin-top:16px;font-size:17px;color:#9aa3ae}.gst.ok{color:#2fbf71;font-weight:700}.gph{display:block;margin:22px auto 0;max-width:340px;padding:14px;border-radius:14px;background:#2f7bff;color:#fff;font-weight:700;font-size:17px;text-decoration:none}@media(min-width:700px){.gph{background:none;color:#9aa3ae;font-weight:400;font-size:15px}}';
   document.head.appendChild(st);
   try { await load('vendor/qrcode.js'); const q = qrcode(0, 'L'); q.addData(url); q.make(); document.getElementById('gqr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); } catch { document.getElementById('gqr').textContent = url; }
   await load(APP[0]);
