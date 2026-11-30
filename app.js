@@ -884,10 +884,17 @@ const PHRASES = { // clip number: text (the list the user records, one file per 
 const V = { d200: '01', d500: '02', d1000: '03', now: '04', turn_right: '05', turn_left: '06', slight_right: '07', slight_left: '08',
   sharp_right: '09', sharp_left: '10', straight: '11', uturn: '12', lane_right: '13', lane_left: '14', lane_middle: '15',
   exit_1: '16', exit_2: '17', exit_3: '18', on_ramp: '19', off_ramp: '20', reroute: '21', camera: '22', speeding: '23', arrive: '24', start: '25' };
-const VOICE_DIR = 'voice/ka/';
-let clips = null; // ids that have a recording (voice/ka/index.json)
-fetch(VOICE_DIR + 'index.json').then(r => r.ok ? r.json() : null).then(j => { if (j) clips = new Set(j); }).catch(() => {});
-const audioCache = {};
+let voiceG = store.get('voiceG', 'm'), VOICE_DIR = 'voice/ka/' + voiceG + '/';
+let clips = null; // ids that have a recording (voice/ka/<m|f>/index.json)
+let audioCache = {};
+function loadVoice() {
+  VOICE_DIR = 'voice/ka/' + voiceG + '/'; audioCache = {}; clips = null;
+  fetch(VOICE_DIR + 'index.json').then(r => r.ok ? r.json() : null).then(j => { if (j) clips = new Set(j); }).catch(() => {});
+  document.querySelectorAll('#voiceSeg button[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === voiceG));
+}
+loadVoice();
+document.querySelectorAll('#voiceSeg button[data-v]').forEach(b => b.onclick = () => { voiceG = b.dataset.v; store.set('voiceG', voiceG); loadVoice(); setTimeout(() => { unlockAudio(); say(['d500', 'turn_right']); }, 400); });
+$('voiceTest').onclick = () => { unlockAudio(); say(['d500', 'turn_right']); };
 function kaVoice() { try { return speechSynthesis.getVoices().find(v => /^ka/i.test(v.lang)); } catch { return null; } }
 let sayQ = [], sayBusy = false;
 function playSeq(ids) {
