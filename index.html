@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="style.css?v=30">
+<link rel="stylesheet" href="style.css?v=31">
 </head>
 <body>
 <div id="map"></div>
@@ -64,6 +64,9 @@
     <div class="srow"><span>რუკა ბრუნავს მოძრაობით</span><button class="tg" id="hdgTg"></button></div>
   </div>
   <div class="sgroup">
+    <div class="srow col"><span>მანქანის ხატულა</span><div class="cpicks" id="carShapes"></div><div class="cdots" id="carCols"></div></div>
+  </div>
+  <div class="sgroup">
     <div class="srow"><span class="pinfo"><b>სახლი</b><small id="homeInfo">არ არის შენახული</small></span><button class="btn small end" id="clearHome">წაშლა</button></div>
     <div class="srow"><span class="pinfo"><b>სამსახური</b><small id="workInfo">არ არის შენახული</small></span><button class="btn small end" id="clearWork">წაშლა</button></div>
   </div>
@@ -104,6 +107,6 @@
 <div id="toast" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js" crossorigin=""></script>
-<script src="app.js?v=30"></script>
+<script src="app.js?v=31"></script>
 </body>
 </html>

@@ -67,7 +67,7 @@ body.nav #spd{left:16px;right:auto;bottom:124px}
 #toast{position:absolute;bottom:130px;left:50%;transform:translateX(-50%);z-index:1200;background:#000d;padding:14px 24px;border-radius:14px;font-size:20px;max-width:90%;text-align:center}
 
 /* map markers */
-.car svg{width:52px;height:52px;display:block}
+.car svg{width:58px;height:58px;display:block}
 .chg{background:#1f9d55;color:#fff;border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;border:3px solid #fff;box-shadow:0 2px 8px #0008}
 .chg svg{width:16px;height:16px}
 .chg.ocm{background:#0f7a8a}
@@ -153,3 +153,13 @@ body.day .btn.rnd.on svg{color:#fff}
 .tc-name{font-size:20px;font-weight:800;line-height:1.2}
 .tc-addr{font-size:15px;color:var(--m);margin-top:4px}
 .tapcard .tc-go{width:100%;margin-top:12px;min-height:54px;font-size:20px}
+
+.cpicks{display:flex;gap:10px;margin-top:10px}
+.cpick{width:72px;height:72px;border-radius:14px;border:2px solid var(--line);background:var(--s2);display:grid;place-items:center;cursor:pointer;padding:0}
+.cpick svg{width:52px;height:52px}
+.cpick.on{border-color:var(--a);background:var(--s3)}
+.cdots{display:flex;gap:12px;margin-top:12px}
+.cdot{width:44px;height:44px;border-radius:50%;border:3px solid var(--line);cursor:pointer;padding:0}
+.cdot.on{border-color:var(--t);box-shadow:0 0 0 3px var(--a)}
+#spd.over .now{background:var(--red);border-color:var(--red)}
+#spd.over .now b,#spd.over .now span{color:#fff}

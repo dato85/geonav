@@ -58,7 +58,22 @@ const iconFor = s => {
 };
 const BOLT = '<svg viewBox="0 0 24 24" fill="#fff"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>';
 const CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"><rect x="2" y="7" width="15" height="11" rx="2"/><path d="M17 11l5-3v9l-5-3"/><circle cx="9.5" cy="12.5" r="2.5"/></svg>';
-const CAR = '<svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="28" fill="#2f7bff" opacity=".25"/><path d="M30 8 L47 50 L30 41 L13 50Z" fill="#fff" stroke="#2f7bff" stroke-width="4" stroke-linejoin="round"/></svg>';
+// Your position marker: pick shape + colour in settings
+const CAR_COL = { blue: '#2f7bff', red: '#e5484d', white: '#f2f4f7', green: '#22c55e', orange: '#f59e0b' };
+const CAR_SHAPES = {
+  arrow: c => `<circle cx="30" cy="30" r="28" fill="${c}" opacity=".25"/><path d="M30 8 L47 50 L30 41 L13 50Z" fill="#fff" stroke="${c}" stroke-width="4" stroke-linejoin="round"/>`,
+  nav: c => `<circle cx="30" cy="30" r="27" fill="#000" opacity=".18"/><path d="M30 6 L51 52 L30 41 L9 52Z" fill="${c}" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/>`,
+  car: c => `<ellipse cx="30" cy="31" rx="16" ry="27" fill="#000" opacity=".25"/>
+    <rect x="17" y="5" width="26" height="50" rx="11" fill="${c}" stroke="#fff" stroke-width="2"/>
+    <path d="M20 21 Q30 15 40 21 L38 28 Q30 25 22 28Z" fill="#1d2430"/>
+    <path d="M22 44 Q30 47 38 44 L39 49 Q30 52 21 49Z" fill="#1d2430"/>
+    <rect x="21" y="29" width="18" height="13" rx="3" fill="#fff" opacity=".22"/>
+    <rect x="13" y="19" width="5" height="3" rx="1.5" fill="${c}" stroke="#fff" stroke-width="1"/><rect x="42" y="19" width="5" height="3" rx="1.5" fill="${c}" stroke="#fff" stroke-width="1"/>
+    <rect x="20" y="6.5" width="6" height="2.5" rx="1.2" fill="#fff8d0"/><rect x="34" y="6.5" width="6" height="2.5" rx="1.2" fill="#fff8d0"/>`,
+  dot: c => `<circle cx="30" cy="30" r="27" fill="${c}" opacity=".2"/><path d="M30 4 L38 16 H22Z" fill="${c}"/><circle cx="30" cy="30" r="13" fill="${c}" stroke="#fff" stroke-width="4"/>`
+};
+const carPref = () => ({ shape: 'arrow', col: 'blue', ...store.get('carIcon', {}) });
+function carSvg(p = carPref()) { return `<svg viewBox="${p.shape === 'car' ? '9 1 42 58' : '0 0 60 60'}">${(CAR_SHAPES[p.shape] || CAR_SHAPES.arrow)(CAR_COL[p.col] || CAR_COL.blue)}</svg>`; }
 
 /* ---------- Map (MapLibre GL + OpenFreeMap vector tiles: free, no key) ---------- */
 const last = store.get('lastView2', { lat: 41.7151, lng: 44.8271, z: 12 }); // Tbilisi
@@ -88,8 +103,8 @@ const STYLE_URL = { day: 'https://tiles.openfreemap.org/styles/liberty', night: 
 const styleCache = {};
 const NAME = ['coalesce', ['get', 'name:ka'], ['get', 'name'], ['get', 'name:latin']];
 const BLD = {
-  day: { fill: '#d9d2c6', line: '#9c9282', ext: '#d4ccbf' },
-  night: { fill: '#2b313b', line: '#56617a', ext: '#3a4252' }
+  day: { fill: '#d9d2c6', line: '#9c9282', ext: ['#e2dcd2', '#c9c0b2', '#aab4c4'] },
+  night: { fill: '#2b313b', line: '#56617a', ext: ['#363d4a', '#46506a', '#5d6b8c'] }
 };
 async function getStyle(mode) {
   if (!styleCache.liberty) styleCache.liberty = await (await fetch(STYLE_URL.day)).json();
@@ -120,11 +135,13 @@ async function getStyle(mode) {
     paint: { 'line-color': b.line, 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.6, 18, 1.6] }
   };
   const ext = {
-    id: 'bld-3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
+    id: 'bld-3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14.5,
+    filter: ['!=', ['get', 'hide_3d'], true],
     layout: { visibility: view === '3d' ? 'visible' : 'none' },
     paint: {
-      'fill-extrusion-color': b.ext, 'fill-extrusion-opacity': 0.88,
-      'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6],
+      'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 8], 0, b.ext[0], 20, b.ext[1], 60, b.ext[2]],
+      'fill-extrusion-opacity': 0.92, 'fill-extrusion-vertical-gradient': true,
+      'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, ['coalesce', ['get', 'render_height'], 8]],
       'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0]
     }
   };
@@ -134,6 +151,7 @@ async function getStyle(mode) {
   const fs = layers.findIndex(l => l.type === 'symbol');
   layers.splice(fs, 0, ext);
   src.layers = layers;
+  src.light = { anchor: 'viewport', color: '#ffffff', intensity: mode === 'day' ? 0.35 : 0.25, position: [1.2, 200, 35] };
   return src;
 }
 let styleMode = null;
@@ -146,16 +164,16 @@ async function loadStyle(mode) {
 map.on('style.load', addOurLayers);
 function addOurLayers() {
   if (!map.getLayer('bld-3d')) return; // placeholder style
-  for (const id in SD) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: SD[id] });
+  for (const id in SD) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: SD[id], lineMetrics: id === 'route' });
   if (!map.getSource('dim')) map.addSource('dim', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]]] } } });
   const before = 'bld-3d';
   map.addLayer({ id: 'dim', type: 'fill', source: 'dim', paint: { 'fill-color': '#000', 'fill-opacity': 0 } }, before);
   map.addLayer({ id: 'alt-line', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': '#8a939e', 'line-opacity': 0.85, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 16, 9, 19, 16] } }, before);
   map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#0a2a66', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 7, 16, 13, 19, 24] } }, before);
+    paint: { 'line-gradient': casingGrad(shownFrac), 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 7, 16, 13, 19, 24] } }, before);
   map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#2f7bff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4.5, 16, 8.5, 19, 16] } }, before);
+    paint: { 'line-gradient': routeGrad(shownFrac), 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4.5, 16, 8.5, 19, 16] } }, before);
   map.addLayer({ id: 'alt-lbl', type: 'symbol', source: 'altlbl',
     layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 15, 'text-allow-overlap': true },
     paint: { 'text-color': '#fff', 'text-halo-color': '#33404f', 'text-halo-width': 3 } });
@@ -182,14 +200,24 @@ const fmtClock = s => new Date(Date.now() + s * 1000).toLocaleTimeString('ka-GE'
 
 
 /* ---------- Smooth movement: glide arrow + map between GPS fixes ---------- */
-const anim = { from: null, to: null, t0: 0, dur: 1000, lastFix: 0, raf: 0, lastFrame: 0, cur: null };
+const anim = { from: null, to: null, t0: 0, dur: 1000, lastFix: 0, raf: 0, lastFrame: 0, cur: null, fFrom: 0, fTo: 0, lastGrad: 0 };
 const lerpAng = (a, b, k) => a + ((((b - a) % 360) + 540) % 360 - 180) * k;
 function navZoom(kmh) { return (kmh == null ? 16.5 : kmh < 35 ? 17.3 : kmh < 70 ? 16.8 : kmh < 100 ? 16.3 : 15.8) + zoomBias; }
-let pitchTarget = 0;
+let pitchTarget = 0, doneFrac = 0, shownFrac = 0;
+// Already-driven part of the route turns grey (line-gradient over the route's length)
+const routeGrad = f => ['step', ['line-progress'], '#7d8796', Math.max(1e-6, f), '#2f7bff'];
+const casingGrad = f => ['step', ['line-progress'], '#3f4650', Math.max(1e-6, f), '#0a2a66'];
+function setDone(f) {
+  shownFrac = f = Math.max(0, Math.min(1, f || 0));
+  if (!map.getLayer('route-line')) return;
+  map.setPaintProperty('route-line', 'line-gradient', routeGrad(f));
+  map.setPaintProperty('route-casing', 'line-gradient', casingGrad(f));
+}
 function glideTo(lat, lng, h, kmh) {
   const now = performance.now();
   anim.dur = Math.min(1300, Math.max(200, now - anim.lastFix || 1000)); anim.lastFix = now;
   anim.from = anim.cur || { lat, lng, h }; anim.to = { lat, lng, h, kmh }; anim.t0 = now;
+  anim.fFrom = shownFrac; anim.fTo = navigating ? doneFrac : 0;
   if (!followedOnce && follow) {
     followedOnce = true;
     map.jumpTo({ center: [lng, lat], zoom: navigating ? navZoom(kmh) : Math.max(map.getZoom(), 15.5), pitch: pitchTarget, bearing: headingUp && navigating ? h : map.getBearing() });
@@ -203,6 +231,7 @@ function frame(now) {
   const k = Math.min(1, (now - anim.t0) / anim.dur), f = anim.from, t = anim.to;
   const c = anim.cur = { lat: f.lat + (t.lat - f.lat) * k, lng: f.lng + (t.lng - f.lng) * k, h: lerpAng(f.h, t.h, k) };
   meMarker.setLngLat([c.lng, c.lat]).setRotation(c.h);
+  if (anim.fTo !== shownFrac && (now - anim.lastGrad > 150 || k === 1)) { anim.lastGrad = now; setDone(anim.fFrom + (anim.fTo - anim.fFrom) * k); }
   let more = k < 1;
   if (follow) {
     const o = { center: [c.lng, c.lat] };
@@ -232,22 +261,29 @@ let followedOnce = false, me = null, prev = null, heading = 0, meMarker = null, 
 function onPos(p, sim) {
   if (demo && !sim) return; // ignore real GPS while the demo drive runs
   prev = me;
-  me = { lat: p.coords.latitude, lng: p.coords.longitude, speed: p.coords.speed, acc: p.coords.accuracy || 0, off: null };
+  me = { lat: p.coords.latitude, lng: p.coords.longitude, speed: p.coords.speed, acc: p.coords.accuracy || 0, off: null, t: Date.now() };
+  if ((me.speed == null || isNaN(me.speed)) && prev) { // some browsers give no speed: work it out from the last two fixes
+    const dt = (me.t - prev.t) / 1000; me.speed = dt > 0.4 && dt < 10 ? dist(prev, me) / dt : prev.speed;
+  }
   if (p.coords.heading != null && !isNaN(p.coords.heading) && (me.speed || 0) > 1) heading = p.coords.heading;
   else if (prev && dist(prev, me) > 4) heading = bearing(prev, me);
   // snap to the blue route line while navigating
   if (navigating && route) {
     const sn = snapToRoute(me);
     me.off = sn.d;
-    if (sn.d < SNAP_M) { me.lat = sn.lat; me.lng = sn.lng; heading = sn.bearing; roadLimit = limitNear(me); }
-    else roadLimit = null;
+    if (sn.d < SNAP_M) { me.lat = sn.lat; me.lng = sn.lng; heading = sn.bearing; doneFrac = sn.frac; }
   }
   if (!meMarker) {
-    const el = document.createElement('div'); el.className = 'car'; el.innerHTML = CAR;
+    const el = document.createElement('div'); el.className = 'car'; el.innerHTML = carSvg();
     meMarker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat([me.lng, me.lat]).addTo(map);
   }
   const kmh = me.speed != null && me.speed >= 0 ? Math.round(me.speed * 3.6) : null;
-  if (kmh != null) { $('spd').hidden = false; $('speed').textContent = kmh; }
+  loadLimitsAround(me, kmh);
+  roadLimit = limitNear(me, heading, (kmh || 0) > 8);
+  if (kmh != null) $('speed').textContent = kmh;
+  $('spd').hidden = kmh == null && !roadLimit;
+  $('spd').classList.toggle('over', !!(kmh && (camLimit || roadLimit) && kmh > (camLimit || roadLimit) + 3));
+  showLimit();
   glideTo(me.lat, me.lng, heading, kmh);
   checkCameras();
   if (navigating) updateNav();
@@ -371,11 +407,10 @@ async function calcRoute(fit, reroute) {
     routes = j.routes;
     selectRoute(0, fit);
     if (reroute) { toast('მარშრუტი გადაითვალა', 3000); beep(2, 660); }
-    if (navigating) loadRouteLimits();
   } catch (err) { toast('მარშრუტი ვერ მოიძებნა: ' + err.message, 4000); }
 }
 function selectRoute(idx, fit) {
-  route = routes[idx]; stepIdx = 0; voice.played.clear();
+  route = routes[idx]; stepIdx = 0; voice.played.clear(); doneFrac = 0; setDone(0); anim.fFrom = anim.fTo = 0;
   const alts = [], lbls = [];
   if (!navigating) routes.forEach((r, k) => { // alternatives: grey, tap to choose
     if (k === idx) return;
@@ -416,7 +451,7 @@ function clearAll() {
 $('clearRoute').onclick = clearAll;
 $('startNav').onclick = () => {
   if (!route) { toast('ჯერ მარშრუტი არ არის'); return; }
-  navigating = true; zoomBias = 0; document.body.classList.add('nav'); loadRouteLimits(); drawChargers(); drawCams(); lastLayerRedraw = Date.now();
+  navigating = true; zoomBias = 0; document.body.classList.add('nav'); drawChargers(); drawCams(); lastLayerRedraw = Date.now();
   setSrc('alts', FC()); setSrc('altlbl', FC()); $('alts').hidden = true; closePop();
   $('man').hidden = $('eta').hidden = false;
   follow = false; setFollow(true); unlockAudio();
@@ -428,7 +463,7 @@ function stopNav() {
   stopDemo();
   const was = navigating;
   navigating = false;
-  if (was) { drawChargers(); drawCams(); setFollow(follow); } document.body.classList.remove('nav');
+  if (was) { drawChargers(); drawCams(); setFollow(follow); doneFrac = 0; setDone(0); anim.fFrom = anim.fTo = 0; } document.body.classList.remove('nav');
   $('man').hidden = $('eta').hidden = $('street').hidden = true;
 }
 $('endNav').onclick = () => { stopNav(); setFollow(false); fitRoute(); };
@@ -444,18 +479,21 @@ function stepLabel(s) {
 let projCache = { r: null, pts: [] };
 // Speed limit of the road you're on: OSM maxspeed of the roads along the route (fetched once per route)
 // Georgian defaults when the tag is a zone: town 60, outside towns 90, motorway 110, living street 20.
-let roadLimit = null, camLimit = null, limWays = [], limFor = null;
+let roadLimit = null, camLimit = null;
+// Georgian law: settlements 60, outside settlements 90, motorway 110, living street 20. OSM tag wins when present.
 function parseMax(t) {
   const v = (t.maxspeed || '').trim();
   if (/^\d+$/.test(v)) return +v;
   if (/mph$/.test(v)) return Math.round(parseInt(v) * 1.609);
-  const z = { 'GE:urban': 60, 'GE:rural': 90, 'GE:motorway': 110, 'GE:living_street': 20, walk: 20 }[v];
-  if (z) return z;
-  if (t.highway === 'motorway') return 110;
-  if (t.highway === 'living_street') return 20;
-  return null; // not tagged: better to show nothing than a guess
+  return { 'GE:urban': 60, 'GE:rural': 90, 'GE:motorway': 110, 'GE:living_street': 20, walk: 20 }[v] || null;
 }
-// Web Mercator in "pixels at zoom 17" (same numbers Leaflet used), for fast distance maths
+function defaultLimit(hw, urban) {
+  if (hw === 'motorway') return 110;
+  if (hw === 'living_street') return 20;
+  if (/^(residential|service)$/.test(hw)) return 60;
+  return urban ? 60 : 90;
+}
+// Web Mercator in "pixels at zoom 17", for fast distance maths
 const WS = 256 * 2 ** 17;
 function proj(lat, lng) { const s = Math.sin(lat * Math.PI / 180); return { x: (lng + 180) / 360 * WS, y: (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * WS }; }
 function unproj(p) { const n = Math.PI - 2 * Math.PI * p.y / WS; return { lat: 180 / Math.PI * Math.atan(Math.sinh(n)), lng: p.x / WS * 360 - 180 }; }
@@ -465,36 +503,70 @@ function closestOnSeg(P, A, B) {
   return { x: A.x + t * dx, y: A.y + t * dy };
 }
 const pdist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-async function loadRouteLimits() {
-  const r = route; if (!r || limFor === r) return; limFor = r; limWays = [];
-  const c = r.geometry.coordinates, step = Math.max(1, Math.ceil(c.length / 250));
-  const pts = c.filter((_, i) => i % step === 0 || i === c.length - 1).map(([x, y]) => `${y.toFixed(5)},${x.toFixed(5)}`).join(',');
+// Roads around you (OSM via Overpass), fetched by area as you drive: works with or without a route.
+const limWays = new Map(); let limCenter = null, limBusy = false, limRetry = 0;
+const HW = 'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link';
+async function loadLimitsAround(p, kmh) {
+  if (limBusy || Date.now() - limRetry < 30000) return;
+  const fast = (kmh || 0) > 70, R = fast ? 2000 : 800;
+  if (limCenter && dist(limCenter, p) < R * 0.55) return;
+  limBusy = true;
   try {
-    const js = await overpassPost(`[out:json][timeout:60];way(around:15,${pts})["highway"]["highway"!~"footway|path|cycleway|steps|pedestrian|track"];out tags geom;`);
-    if (limFor !== r) return;
-    limWays = js.elements.filter(w => w.geometry).map(w => {
-      const g = w.geometry.map(p => proj(p.lat, p.lon));
-      const bb = { x0: Math.min(...g.map(q => q.x)), x1: Math.max(...g.map(q => q.x)), y0: Math.min(...g.map(q => q.y)), y1: Math.max(...g.map(q => q.y)) };
-      return { lim: parseMax(w.tags || {}), pts: g, bb };
-    });
-  } catch (e) { limFor = null; limRetry = Date.now(); }
+    const js = await overpassPost(`[out:json][timeout:40];way(around:${R},${p.lat.toFixed(5)},${p.lng.toFixed(5)})["highway"~"^(${HW})$"];out tags geom;`);
+    limCenter = { lat: p.lat, lng: p.lng };
+    for (const w of js.elements) {
+      if (!w.geometry || limWays.has(w.id)) continue;
+      const g = w.geometry.map(q => proj(q.lat, q.lon)), t = w.tags || {};
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const q of g) { if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; }
+      limWays.set(w.id, { hw: t.highway, tag: parseMax(t), pts: g, bb: { x0, x1, y0, y1 } });
+    }
+    if (limWays.size > 6000) { const P = proj(p.lat, p.lng); for (const [id, w] of limWays) if (Math.abs(w.bb.x0 - P.x) > 30000 || Math.abs(w.bb.y0 - P.y) > 30000) limWays.delete(id); }
+  } catch (e) { limRetry = Date.now(); }
+  limBusy = false;
 }
-let limRetry = 0;
-function limitNear(p) {
-  if (!limWays.length) return null;
-  const P = proj(p.lat, p.lng), tol = 25 / pxToM(p.lat);
-  let best = Infinity, lim = null;
-  for (const w of limWays) {
+let urbanAt = null, urbanVal = false;
+function isUrban(p, P) { // built-up area = many residential streets within ~400 m
+  if (urbanAt && dist(urbanAt, p) < 150) return urbanVal;
+  const tol = 400 / pxToM(p.lat); let n = 0;
+  for (const w of limWays.values()) {
+    if (!/^(residential|living_street)$/.test(w.hw)) continue;
     const b = w.bb; if (P.x < b.x0 - tol || P.x > b.x1 + tol || P.y < b.y0 - tol || P.y > b.y1 + tol) continue;
-    for (let i = 1; i < w.pts.length; i++) { const d = pdist(P, closestOnSeg(P, w.pts[i - 1], w.pts[i])); if (d < best) { best = d; lim = w.lim; } }
+    if (++n >= 6) break;
   }
-  return best <= tol ? lim : null;
+  urbanAt = p; urbanVal = n >= 6; return urbanVal;
+}
+function limitNear(p, hdg, moving) {
+  if (!limWays.size) return null;
+  const P = proj(p.lat, p.lng), m = pxToM(p.lat), tol = 22 / m;
+  let best = Infinity, bw = null;
+  for (const w of limWays.values()) {
+    const b = w.bb; if (P.x < b.x0 - tol || P.x > b.x1 + tol || P.y < b.y0 - tol || P.y > b.y1 + tol) continue;
+    for (let i = 1; i < w.pts.length; i++) {
+      const A = w.pts[i - 1], B = w.pts[i];
+      let d = pdist(P, closestOnSeg(P, A, B));
+      if (d > tol) continue;
+      if (moving) { // prefer the road you are driving along, not a cross street
+        const segB = (Math.atan2(B.x - A.x, A.y - B.y) * 180 / Math.PI + 360) % 360;
+        const diff = Math.abs(((segB - hdg) % 180 + 270) % 180 - 90);
+        if (diff > 40) d += 15 / m;
+      }
+      if (/_link$/.test(w.hw) || w.hw === 'service') d += 4 / m;
+      if (d < best) { best = d; bw = w; }
+    }
+  }
+  if (!bw) return null;
+  return bw.tag || defaultLimit(bw.hw, isUrban(p, P));
 }
 function showLimit() { const v = camLimit || roadLimit; $('lim').hidden = !v; $('lim').textContent = v || ''; }
 const SNAP_M = 40;
 const pxToM = lat => 40075016 * Math.cos(lat * Math.PI / 180) / WS;
 function routePts() {
-  if (projCache.r !== route) projCache = { r: route, pts: route.geometry.coordinates.map(([x, y]) => proj(y, x)) };
+  if (projCache.r !== route) {
+    const pts = route.geometry.coordinates.map(([x, y]) => proj(y, x)), cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pdist(pts[i - 1], pts[i]));
+    projCache = { r: route, pts, cum };
+  }
   return projCache.pts;
 }
 function snapToRoute(p) {
@@ -505,7 +577,8 @@ function snapToRoute(p) {
     if (d < best) { best = d; bp = c; bi = i; }
   }
   const ll = unproj(bp), a = unproj(pts[bi - 1]), b = unproj(pts[Math.min(bi, pts.length - 1)]);
-  return { lat: ll.lat, lng: ll.lng, d: best * pxToM(p.lat), bearing: bearing(a, b), seg: bi - 1 };
+  const cum = projCache.cum, tot = cum[cum.length - 1] || 1;
+  return { lat: ll.lat, lng: ll.lng, d: best * pxToM(p.lat), bearing: bearing(a, b), seg: bi - 1, frac: (cum[bi - 1] + pdist(pts[bi - 1], bp)) / tot };
 }
 function distToRoute(p) {
   const pts = routePts(), P = proj(p.lat, p.lng);
@@ -515,7 +588,6 @@ function distToRoute(p) {
 }
 function updateNav() {
   if (!route || !me) return;
-  if (limFor !== route && Date.now() - limRetry > 60000) loadRouteLimits();
   if (Date.now() - lastLayerRedraw > 60000) { lastLayerRedraw = Date.now(); drawChargers(); drawCams(); }
   const off = me.off ?? distToRoute(me);
   if (off > OFF_ROUTE_M && me.acc < 60 && Date.now() - lastReroute > 15000) { // skip on jumpy Wi-Fi location
@@ -759,6 +831,7 @@ function applyMapB() { // darkens (or lightens) only the base map, not the route
   map.setPaintProperty('dim', 'fill-color', v < 100 ? '#000' : '#fff');
   map.setPaintProperty('dim', 'fill-opacity', Math.min(0.6, Math.abs(100 - v) / 100));
 }
+document.querySelectorAll('#themeSeg button').forEach(b => b.onclick = () => { theme = b.dataset.v; store.set('theme', theme); applyTheme(); });
 $('mapB').oninput = () => { store.set('mapB2_' + (curMode || 'night'), +$('mapB').value); applyMapB(); };
 applyTheme(); setInterval(applyTheme, 5 * 60 * 1000);
 /* ---------- Settings panel ---------- */
@@ -851,4 +924,15 @@ if (fromParam) { const [la, ln] = fromParam.split(',').map(Number); onPos({ coor
 else if ('geolocation' in navigator) {
   navigator.geolocation.watchPosition(onPos, e => toast('GPS: ' + e.message), { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
 } else toast('GPS მიუწვდომელია');
+
+/* ---------- Car icon picker (settings) ---------- */
+function drawCarPicker() {
+  const p = carPref();
+  $('carShapes').innerHTML = Object.keys(CAR_SHAPES).map(k => `<button class="cpick ${p.shape === k ? 'on' : ''}" data-k="${k}">${carSvg({ ...p, shape: k })}</button>`).join('');
+  $('carCols').innerHTML = Object.keys(CAR_COL).map(k => `<button class="cdot ${p.col === k ? 'on' : ''}" data-k="${k}" style="background:${CAR_COL[k]}"></button>`).join('');
+  const save = q => { store.set('carIcon', q); drawCarPicker(); if (meMarker) meMarker.getElement().innerHTML = carSvg(q); };
+  $('carShapes').querySelectorAll('button').forEach(b => b.onclick = () => save({ ...carPref(), shape: b.dataset.k }));
+  $('carCols').querySelectorAll('button').forEach(b => b.onclick = () => save({ ...carPref(), col: b.dataset.k }));
+}
+drawCarPicker();
 })();
