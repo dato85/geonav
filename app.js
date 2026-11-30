@@ -77,8 +77,10 @@ function carSvg(p = carPref()) { return `<svg viewBox="${p.shape === 'car' ? '9 
 
 /* ---------- Map (MapLibre GL + OpenFreeMap vector tiles: free, no key) ---------- */
 const last = store.get('lastView2', { lat: 41.7151, lng: 44.8271, z: 12 }); // Tbilisi
+const lite = store.get('lite', false); // light mode: less memory/GPU for the Tesla browser
 const map = new maplibregl.Map({
   container: 'map', center: [last.lng, last.lat], zoom: last.z, maxPitch: 60,
+  ...(lite ? { pixelRatio: 1, maxTileCacheSize: 30, antialias: false } : {}),
   style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#1b1f24' } }] },
   attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, fadeDuration: 150
 });
@@ -1396,7 +1398,7 @@ function checkCameras() {
 
 
 /* ---------- 2D / 3D ---------- */
-let view = store.get('view', '2d');
+let view = lite ? '2d' : store.get('view', '2d');
 function applyBldVis() { // 3D: solid buildings only (flat footprints off, no flicker at the base)
   if (!map.getLayer('bld-3d')) return;
   map.setLayoutProperty('bld-3d', 'visibility', view === '3d' ? 'visible' : 'none');
@@ -1505,12 +1507,15 @@ function stopDemo() {
 $('demoBtn').onclick = () => demo ? stopDemo() : startDemo();
 
 /* ---------- Shops, brands, fuel (labels come with the map; this only shows/hides them) ---------- */
-let poisOn = store.get('poisOn', true);
+let poisOn = !lite && store.get('poisOn', true);
 function applyPoiVis() {
   const st = map.getStyle(); if (!st || !st.layers) return;
   for (const l of st.layers) if (/^poi_/.test(l.id)) map.setLayoutProperty(l.id, 'visibility', poisOn ? 'visible' : 'none');
 }
 $('poiTg').classList.toggle('on', poisOn);
+$('liteTg').classList.toggle('on', lite);
+$('liteTg').onclick = () => { store.set('lite', !lite); location.reload(); };
+if (lite) $('view3d').hidden = true;
 $('poiTg').onclick = () => { poisOn = !poisOn; store.set('poisOn', poisOn); $('poiTg').classList.toggle('on', poisOn); applyPoiVis(); };
 /* ---------- Saved places: Home / Work ---------- */
 const PL = { home: { btn: 'plHome', info: 'homeInfo', name: 'სახლი' }, work: { btn: 'plWork', info: 'workInfo', name: 'სამსახური' } };
