@@ -137,7 +137,7 @@ const okLL = (a, b) => isFinite(a) && isFinite(b) && Math.abs(a) <= 90 && Math.a
 function parseLoc(t) {
   t = String(t || '').trim(); if (!t) return null;
   let u = t; try { u = decodeURIComponent(t.replace(/\+/g, ' ')); } catch {}
-  const pats = [/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /@(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /[?&](?:q|ll|query|destination|daddr|center|sll)=(?:loc:)?(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /geo:(-?\d+\.\d+),\s*(-?\d+\.\d+)/,
+  const pats = [/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /@(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /[?&](?:q|ll|query|destination|daddr|center|sll|coordinate)=(?:loc:)?(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /geo:(-?\d+\.\d+),\s*(-?\d+\.\d+)/,
     /(?:^|[\s(])(-?\d{1,2}\.\d{3,})\s*[,;\s]\s*(-?\d{1,3}\.\d{3,})(?:$|[\s)])/];
   for (const r of pats) { const m = u.match(r); if (m && okLL(+m[1], +m[2])) return { lat: +m[1], lng: +m[2] }; }
   return null;
@@ -160,17 +160,20 @@ async function rev(lat, lng) {
 async function fromText(t) {
   const ll = parseLoc(t);
   if (ll) { const n = nameOf(t); showPick({ ...ll, name: n || 'მონიშნული ადგილი', addr: '', x: 1 }); if (!n) { const r = await rev(ll.lat, ll.lng); if (pick && pick.lat === ll.lat && r.name) { pick.name = r.name; pick.addr = r.addr; showPick(pick); } } return true; }
+  // Google Maps "Share" gives "Place name\nAddress\nhttps://maps.app.goo.gl/…": the short link can't be opened from here, so search the text around it
+  const lines = t.replace(/https?:\/\/\S+/g, '\n').split(/\n/).map(x => x.trim()).filter(x => x.length >= 3);
+  if (/https?:\/\//.test(t) && lines.length) { $('dq').value = lines[0]; search(lines[0], lines[1]); return true; }
   if (/goo\.gl|maps\.app|g\.co\//.test(t)) { $('dMsg').textContent = 'ეს მოკლე ბმულია. გახსენი, რუკაზე ადგილს დააჭირე „გაზიარება“ ან დააკოპირე კოორდინატები და ისე ჩასვი.'; return true; }
   return false;
 }
-async function search(q) {
+async function search(q, alt) {
   const my = ++sN; $('pick').hidden = true;
   try {
     const c = here ? `&lat=${here.lat.toFixed(4)}&lon=${here.lng.toFixed(4)}` : '&lat=41.7151&lon=44.8271';
     const js = await (await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8${c}&bbox=40.0,41.0,46.8,43.6`)).json();
     if (my !== sN) return;
     const ul = $('res'); ul.hidden = false;
-    if (!js.features.length) { ul.innerHTML = '<li>ვერ მოიძებნა</li>'; return; }
+    if (!js.features.length) { if (alt) { $('dq').value = alt; return search(alt); } ul.innerHTML = '<li>ვერ მოიძებნა</li>'; return; }
     ul.innerHTML = js.features.map((f, i) => { const p = f.properties, st = [p.street, p.housenumber].filter(Boolean).join(' ');
       return `<li data-i="${i}">${esc(p.name || st || p.city || '?')}<small>${esc([p.name ? st : '', p.city || p.county].filter(Boolean).join(', '))}</small></li>`; }).join('');
     ul.querySelectorAll('li[data-i]').forEach(li => li.onclick = () => { const f = js.features[+li.dataset.i], p = f.properties, [lng, lat] = f.geometry.coordinates, st = [p.street, p.housenumber].filter(Boolean).join(' ');
@@ -197,7 +200,7 @@ if (pair) {
   // iPhone: Apple's speech service has no Georgian, so use the keyboard's own mic (Gboard understands Georgian)
   if (!SR || ios) $('mic').onclick = () => {
     $('dq').focus();
-    $('dMsg').innerHTML = 'iPhone ქართულ ხმას თვითონ ვერ ცნობს. კლავიატურაზე ქართული <b>Gboard</b> აირჩიე და მის <b>მიკროფონს</b> დააჭირე: თქვი მისამართი და ის აქ ჩაიწერება.';
+    $('dMsg').innerHTML = 'iPhone ქართულ ხმას ვერ ცნობს. ხმით მოძებნე <b>Google Maps</b>-ში 🎙, იქ დააჭირე <b>Share → Copy</b>, მერე აქ <b>„ბმულის ჩასმა“</b>.';
   };
   else $('mic').onclick = () => {
     const r = new SR(); r.lang = 'ka-GE'; r.interimResults = false; r.maxAlternatives = 1;
