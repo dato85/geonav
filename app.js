@@ -179,7 +179,7 @@ async function getStyle(mode) {
   let lastNonSym = -1; layers.forEach((l, i) => { if (l.type !== 'symbol') lastNonSym = i; });
   layers.splice(lastNonSym + 1, 0, ext);
   if (satOn) { // satellite photo (Esri World Imagery) under roads, buildings outline and labels, like a "hybrid" map
-    src.sources.sat = { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19,
+    src.sources.sat = { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 512, maxzoom: 19, // 512: 4x fewer image requests (a bit softer) so it keeps up while driving
       attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' };
     const ri = layers.findIndex(l => l['source-layer'] === 'transportation' || l.id === 'building');
     layers.splice(ri < 0 ? 1 : ri, 0, { id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-fade-duration': 0 } });
