@@ -171,6 +171,7 @@ async function fromText(t) {
 // Google's short links (maps.app.goo.gl) can't be opened from a web page directly (no CORS), so a public service follows the redirect.
 // It only sees this link. The final address has either @lat,lng / !3d!4d, or q=<name, address>, which we then look up.
 let unN = 0;
+const inGE = p => p && p.lat > 40.5 && p.lat < 44 && p.lng > 39.5 && p.lng < 47.5 ? p : null; // a relay abroad can get a wrong guess from Google
 const finalUrl = async u => {
   const tries = [
     async () => { const j = await (await fetch('https://unshorten.me/json/' + u)).json(); return j.success && j.resolved_url; },
@@ -192,9 +193,9 @@ async function unshort(u) {
   const my = ++unN; $('res').hidden = true; $('pick').hidden = true; $('dMsg').textContent = 'ბმულს ვხსნი…';
   const urls = await finalUrl(u.replace(/\?.*$/, ''));
   if (my !== unN) return;
-  const dec = urls.map(x => { for (let i = 0; i < 3; i++) try { x = decodeURIComponent(x.replace(/\+/g, ' ')); } catch {} return x; }).sort((a, b) => !!parseLoc(b, true) - !!parseLoc(a, true));
+  const dec = urls.map(x => { for (let i = 0; i < 3; i++) try { x = decodeURIComponent(x.replace(/\+/g, ' ')); } catch {} return x; }).sort((a, b) => !!inGE(parseLoc(b, true)) - !!inGE(parseLoc(a, true)));
   for (const x of dec) {
-    const ll = parseLoc(x, true), m = x.match(/[?&]q=([^&]+)/), q = m && m[1].trim();
+    const ll = inGE(parseLoc(x, true)), m = x.match(/[?&]q=([^&]+)/), q = m && m[1].trim();
     const name = (nameOf(x) || (q && !/^-?\d/.test(q) ? q.split(',')[0] : '')).trim().slice(0, 80);
     const addr = q && q.includes(',') ? q.split(',').slice(1).join(',').trim() : '';
     if (ll) { $('dMsg').textContent = ''; showPick({ ...ll, name: name || 'მონიშნული ადგილი', addr, x: 1 }); return; }
