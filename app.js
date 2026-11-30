@@ -1292,8 +1292,7 @@ async function drawQr() {
   $('lkAlt').textContent = lkMode === 'ot' ? 'OwnTracks-ის გარეშე? ბრაუზერის ვარიანტი (ტელეფონზე გვერდი გახსნილი უნდა დარჩეს) →' : '← უკან OwnTracks-ზე (რეკომენდებული)'; $('linkPanel').classList.toggle('ot', lkMode === 'ot');
   $('lkSteps').innerHTML = LK_STEPS[lkMode].map(t => `<li>${esc(t)}</li>`).join('');
   const url = phoneUrl(lkMode === 'ot'); // iPhone OwnTracks refuses config links, so the QR opens a helper page with copy buttons
-  if (lkMode === 'ot') $('lkUrl').innerHTML = 'ხელით (OwnTracks → ⓘ → Settings):<br>' + [['Mode', 'MQTT'], ['Host', 'broker.emqx.io'], ['Port', '8883'], ['Websockets', 'OFF'], ['TLS', 'ON'], ['Authentication', 'OFF'], ['UserID', 'gn' + pair.id], ['DeviceID', 'phone'], ['TrackerID', 'GN'], ['Secret encryption key', pair.otk || pair.key]].map(([k, v]) => `${k}: <code>${esc(v)}</code>`).join(' · ');
-  else $('lkUrl').textContent = url;
+  $('lkUrl').textContent = 'კოდები ყველა ეკრანს თავისი აქვს: შენს კომპს თავისი, მეგობრის მანქანას თავისი. ერთმანეთისას ვერ ხედავენ. „ახალი კოდი“ ძველ ტელეფონებს გათიშავს.';
   try { await loadQr(); const q = qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
   catch { qrLib = null; $('qr').textContent = 'QR ვერ ჩაიტვირთა. ტელეფონში ქვემოთ მოცემული მისამართი ჩაწერე'; }
 }
