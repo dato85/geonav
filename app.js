@@ -145,6 +145,13 @@ async function getStyle(mode) {
       l.paint['line-opacity'] = 1;
     }
     if (mode === 'night' && /casing/.test(l.id)) l.paint['line-color'] = '#0e1116';
+    // smooth, even roads: round ends and joins everywhere (square ends made streets look ragged at every segment)
+    l.layout = { ...(l.layout || {}), 'line-join': 'round' }; if (!/^tunnel|^bridge/.test(l.id)) l.layout['line-cap'] = 'round';
+    if (mode === 'day') { // asphalt grey instead of white/yellow, a slightly darker edge
+      const big = /motorway|trunk|primary/.test(l.id), mid = /secondary|tertiary|link/.test(l.id);
+      l.paint['line-color'] = /casing/.test(l.id) ? (big ? '#5f646b' : '#7c8087') : big ? '#868b92' : mid ? '#979ba1' : '#a9acb1';
+      l.paint['line-opacity'] = 1;
+    }
   }
   const b = BLD[mode], bi = layers.findIndex(l => l.id === 'building');
   const bld = {
