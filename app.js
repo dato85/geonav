@@ -192,9 +192,11 @@ function addOurLayers() {
   if (!map.getLayer('bld-3d')) return; // placeholder style
   for (const id in SD) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: SD[id], lineMetrics: id === 'route' });
   if (!map.getSource('dim')) map.addSource('dim', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]]] } } });
-  // route sits above 3D buildings (so a tall building never hides the road ahead) but under the labels
+  // route goes above all roads but UNDER 3D buildings, so a building in front (e.g. on a corner) hides it properly;
+  // a faint "ghost" copy above the buildings still shows where the route goes behind them
   const lays = map.getStyle().layers, bi = lays.findIndex(l => l.id === 'bld-3d');
-  const before = (lays.slice(bi + 1).find(l => l.type === 'symbol') || {}).id;
+  const top = (lays.slice(bi + 1).find(l => l.type === 'symbol') || {}).id, before = 'bld-3d';
+  addChargerIcons();
   map.addLayer({ id: 'dim', type: 'fill', source: 'dim', paint: { 'fill-color': '#000', 'fill-opacity': 0 } }, 'bld-3d');
   map.addLayer({ id: 'alt-line', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': '#8a939e', 'line-opacity': 0.85, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 16, 9, 19, 16] } }, before);
@@ -204,11 +206,14 @@ function addOurLayers() {
     paint: { 'line-color': '#2f7bff', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3, 18, 6], 'line-dasharray': [0.6, 1.6] } }, before);
   map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-gradient': routeGrad(shownFrac), 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4.5, 16, 8.5, 19, 16] } }, before);
+  map.addLayer({ id: 'route-ghost', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round', visibility: view === '3d' ? 'visible' : 'none' },
+    paint: { 'line-gradient': routeGrad(shownFrac), 'line-opacity': 0.28, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4.5, 16, 8.5, 19, 16] } }, top);
   map.addLayer({ id: 'alt-lbl', type: 'symbol', source: 'altlbl',
     layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 15, 'text-allow-overlap': true },
     paint: { 'text-color': '#fff', 'text-halo-color': '#33404f', 'text-halo-width': 3 } });
-  map.addLayer({ id: 'chg', type: 'circle', source: 'chg',
-    paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 5, 14, 9, 18, 12], 'circle-color': ['get', 'col'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+  map.addLayer({ id: 'chg', type: 'symbol', source: 'chg',
+    layout: { 'icon-image': ['case', ['==', ['get', 'col'], '#0f7a8a'], 'chg-ocm', 'chg-osm'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.45, 13, 0.7, 17, 0.95],
+      'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   map.addLayer({ id: 'cams', type: 'circle', source: 'cams',
     paint: { 'circle-radius': ['case', ['get', 'user'], 11, 8], 'circle-color': ['case', ['get', 'user'], '#f59e0b', '#ff4d55'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
   applyMapB(); applyPoiVis(); applyBldVis();
@@ -242,6 +247,19 @@ function setDone(f) {
   if (!map.getLayer('route-line')) return;
   map.setPaintProperty('route-line', 'line-gradient', routeGrad(f));
   map.setPaintProperty('route-casing', 'line-gradient', casingGrad(f));
+  if (map.getLayer('route-ghost')) map.setPaintProperty('route-ghost', 'line-gradient', routeGrad(f));
+}
+// Charger icon: small rounded tile with a white lightning bolt (drawn once, re-added after style changes)
+function chargerIcon(bg) {
+  const S = 64, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.roundRect ? g.roundRect(4, 6, 56, 56, 14) : g.rect(4, 6, 56, 56); g.fill();
+  g.fillStyle = bg; g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.roundRect ? g.roundRect(5, 3, 54, 54, 13) : g.rect(5, 3, 54, 54); g.fill(); g.stroke();
+  g.fillStyle = '#fff'; g.beginPath(); g.moveTo(35, 9); g.lineTo(17, 34); g.lineTo(29, 34); g.lineTo(26, 51); g.lineTo(46, 24); g.lineTo(33, 24); g.closePath(); g.fill();
+  return g.getImageData(0, 0, S, S);
+}
+function addChargerIcons() {
+  if (!map.hasImage('chg-osm')) map.addImage('chg-osm', chargerIcon('#16a34a'), { pixelRatio: 2 });
+  if (!map.hasImage('chg-ocm')) map.addImage('chg-ocm', chargerIcon('#0f7a8a'), { pixelRatio: 2 });
 }
 function glideTo(lat, lng, h, kmh) {
   const now = performance.now();
@@ -1025,6 +1043,7 @@ let view = store.get('view', '2d');
 function applyBldVis() { // 3D: solid buildings only (flat footprints off, no flicker at the base)
   if (!map.getLayer('bld-3d')) return;
   map.setLayoutProperty('bld-3d', 'visibility', view === '3d' ? 'visible' : 'none');
+  if (map.getLayer('route-ghost')) map.setLayoutProperty('route-ghost', 'visibility', view === '3d' ? 'visible' : 'none');
   for (const id of ['building', 'bld-line']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', view === '3d' ? 'none' : 'visible');
 }
 function applyPitch() {
