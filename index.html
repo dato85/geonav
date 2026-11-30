@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="style.css?v=36">
+<link rel="stylesheet" href="style.css?v=40">
 </head>
 <body>
 <div id="map"></div>
@@ -38,6 +38,7 @@
 <!-- Manoeuvre banner (navigating) -->
 <div id="man" hidden>
   <div class="main"><div id="manIcon"></div><div><div id="manDist" class="d"></div><div id="manRoad" class="s"></div></div></div>
+  <div id="lanes" class="lanes" hidden></div>
   <div id="then" class="then" hidden></div>
 </div>
 
@@ -108,6 +109,6 @@
 <div id="toast" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js" crossorigin=""></script>
-<script src="app.js?v=39"></script>
+<script src="app.js?v=41"></script>
 </body>
 </html>

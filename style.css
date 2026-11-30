@@ -185,3 +185,9 @@ body.nav #spd{bottom:96px}#street{bottom:96px;font-size:18px;padding:6px 20px}
   #eta .arr{font-size:24px}
   body.nav #spd{bottom:124px}
 }
+
+/* Lane guidance */
+#man .lanes{background:#1a4fb8;display:flex;justify-content:center;gap:6px;padding:8px 14px}
+#man .lanes i{width:40px;height:40px;border-radius:8px;display:grid;place-items:center;color:#ffffff55}
+#man .lanes i.ok{color:#fff;background:#ffffff22}
+#man .lanes svg{width:30px;height:30px}

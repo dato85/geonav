@@ -287,7 +287,7 @@ $('compass').onclick = $('hdgTg').onclick = () => {
 };
 
 /* ---------- Live location ---------- */
-let followedOnce = false, me = null, prev = null, heading = 0, meMarker = null, follow = false, navigating = false;
+let lastSpeedWarn = 0, followedOnce = false, me = null, prev = null, heading = 0, meMarker = null, follow = false, navigating = false;
 function onPos(p, sim) {
   if (demo && !sim) return; // ignore real GPS while the demo drive runs
   prev = me;
@@ -312,7 +312,9 @@ function onPos(p, sim) {
   roadLimit = limitNear(me, heading, (kmh || 0) > 8);
   if (kmh != null) $('speed').textContent = kmh;
   $('spd').hidden = kmh == null && !roadLimit;
-  $('spd').classList.toggle('over', !!(kmh && (camLimit || roadLimit) && kmh > (camLimit || roadLimit) + 3));
+  const lim = camLimit || roadLimit, over = !!(kmh && lim && kmh > lim + 3);
+  $('spd').classList.toggle('over', over);
+  if (navigating && kmh && lim && kmh > lim + 10 && Date.now() - lastSpeedWarn > 60000) { lastSpeedWarn = Date.now(); if (clips?.has(V.speeding) || kaVoice()) say(['speeding']); }
   showLimit();
   glideTo(me.lat, me.lng, heading, kmh);
   checkCameras();
@@ -506,7 +508,7 @@ async function calcRoute(fit, reroute) {
     if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code);
     routes = j.routes;
     selectRoute(0, fit);
-    if (reroute) { toast('მარშრუტი გადაითვალა', 3000); beep(2, 660); }
+    if (reroute) { toast('მარშრუტი გადაითვალა', 3000); say(['reroute'], 2); }
     if (routes.length < 3) addViaAlts(routes[0], brg); // OSRM often gives no alternatives: look for more in the background
   } catch (err) { toast('მარშრუტი ვერ მოიძებნა: ' + (err.name === 'AbortError' ? 'ინტერნეტი ნელია' : err.message), 4000); if (reroute) lastReroute = Date.now() - 3000; }
   finally { clearTimeout(to); routing = false; }
@@ -599,7 +601,7 @@ $('startNav').onclick = () => {
   navigating = true; zoomBias = 0; document.body.classList.add('nav'); drawChargers(); drawCams(); lastLayerRedraw = Date.now();
   drawAlts(); closePop();
   $('man').hidden = $('eta').hidden = false;
-  follow = false; setFollow(true); unlockAudio();
+  follow = false; setFollow(true); unlockAudio(); say(['start'], 0);
   if (me) glideTo(me.lat, me.lng, heading, null);
   updateNav();
 };
@@ -758,7 +760,8 @@ function updateNav() {
   if (after) $('then').innerHTML = `შემდეგ ${iconFor(after)} ${esc(fmtDist(next.distance))}`;
   const cur = steps[Math.max(0, stepIdx - 1)];
   $('street').hidden = !cur.name; $('street').textContent = cur.name || '';
-  voice.maybeSay(stepIdx, d);
+  voice.maybeSay(Math.min(stepIdx, steps.length - 1), d, steps);
+  drawLanes(next, d);
   let rem = d, dur = d / Math.max(next.distance, 1) * next.duration;
   for (let i = stepIdx + 1; i < steps.length; i++) { rem += steps[i].distance; dur += steps[i].duration; }
   $('eArr').textContent = fmtClock(dur);
@@ -786,15 +789,98 @@ function beep(times = 2, freq = 1200) {
     o.start(t); o.stop(t + 0.25);
   }
 }
+/* ---------- Georgian voice: recorded clips (voice/ka/<id>.mp3) → Georgian TTS if the browser has it → beeps ---------- */
+const PHRASES = { // clip number: text (the list the user records, one file per number: voice/ka/01.mp3 …)
+  '01': 'ორას მეტრში', '02': 'ხუთას მეტრში', '03': 'ერთ კილომეტრში', '04': 'ახლავე',
+  '05': 'მოუხვიე მარჯვნივ', '06': 'მოუხვიე მარცხნივ', '07': 'ოდნავ მარჯვნივ', '08': 'ოდნავ მარცხნივ',
+  '09': 'მკვეთრად მარჯვნივ', '10': 'მკვეთრად მარცხნივ', '11': 'გააგრძელე პირდაპირ', '12': 'მობრუნდი',
+  '13': 'დადექი მარჯვენა ზოლში', '14': 'დადექი მარცხენა ზოლში', '15': 'დადექი შუა ზოლში',
+  '16': 'წრეზე გამოდი პირველ გასასვლელზე', '17': 'წრეზე გამოდი მეორე გასასვლელზე', '18': 'წრეზე გამოდი მესამე გასასვლელზე',
+  '19': 'გადადი ავტობანზე', '20': 'გადი ავტობანიდან', '21': 'მარშრუტი თავიდან იგება', '22': 'ყურადღება, კამერა',
+  '23': 'გადააჭარბე სიჩქარეს', '24': 'დანიშნულების ადგილას მიხვედი', '25': 'მარშრუტი დაიწყო'
+};
+const V = { d200: '01', d500: '02', d1000: '03', now: '04', turn_right: '05', turn_left: '06', slight_right: '07', slight_left: '08',
+  sharp_right: '09', sharp_left: '10', straight: '11', uturn: '12', lane_right: '13', lane_left: '14', lane_middle: '15',
+  exit_1: '16', exit_2: '17', exit_3: '18', on_ramp: '19', off_ramp: '20', reroute: '21', camera: '22', speeding: '23', arrive: '24', start: '25' };
+const VOICE_DIR = 'voice/ka/';
+let clips = null; // ids that have a recording (voice/ka/index.json)
+fetch(VOICE_DIR + 'index.json').then(r => r.ok ? r.json() : null).then(j => { if (j) clips = new Set(j); }).catch(() => {});
+const audioCache = {};
+function kaVoice() { try { return speechSynthesis.getVoices().find(v => /^ka/i.test(v.lang)); } catch { return null; } }
+let sayQ = [], sayBusy = false;
+function playSeq(ids) {
+  sayQ = ids.slice(); if (sayBusy) return;
+  const next = () => {
+    const id = sayQ.shift(); if (!id) { sayBusy = false; return; }
+    sayBusy = true;
+    const a = audioCache[id] || (audioCache[id] = new Audio(VOICE_DIR + id + '.mp3'));
+    a.currentTime = 0; a.onended = next; a.onerror = next;
+    a.play().catch(next);
+  };
+  next();
+}
+function say(names, beeps = 1) {
+  const ids = names.map(n => V[n] || n).filter(Boolean);
+  if (muted || !ids.length) return;
+  if (clips && ids.every(i => clips.has(i))) return playSeq(ids);
+  const v = kaVoice();
+  if (v) { try { const u = new SpeechSynthesisUtterance(ids.map(i => PHRASES[i]).join(', ')); u.voice = v; u.lang = v.lang; speechSynthesis.cancel(); speechSynthesis.speak(u); return; } catch {} }
+  beep(beeps, 880);
+}
+function actionIds(st) {
+  const t = st.maneuver.type, m = (st.maneuver.modifier || 'straight').replace(' ', '_');
+  if (t === 'arrive') return ['arrive'];
+  if (/roundabout|rotary/.test(t)) return ['exit_' + Math.min(3, Math.max(1, st.maneuver.exit || 1))];
+  if (t === 'on ramp') return ['on_ramp'];
+  if (t === 'off ramp') return ['off_ramp'];
+  if (t === 'fork') return [/left/.test(m) ? 'slight_left' : 'slight_right'];
+  if (m === 'uturn') return ['uturn'];
+  if (m === 'straight') return ['straight'];
+  return [/^(slight|sharp)/.test(m) ? m : 'turn_' + m];
+}
+function laneId(st) { // which lane to take, from OSM turn:lanes (via OSRM)
+  const ln = st.intersections?.[0]?.lanes; if (!ln || ln.length < 2) return null;
+  const ok = ln.map(l => l.valid); if (ok.every(Boolean) || !ok.some(Boolean)) return null;
+  const first = ok.indexOf(true), last = ok.lastIndexOf(true);
+  if (last === ln.length - 1 && first > 0) return 'lane_right';
+  if (first === 0 && last < ln.length - 1) return 'lane_left';
+  if (first > 0 && last < ln.length - 1) return 'lane_middle';
+  return null;
+}
+const distId = d => d >= 750 ? 'd1000' : d >= 350 ? 'd500' : 'd200';
 const voice = {
   played: new Set(),
-  maybeSay(idx, d) {
-    for (const th of [500, 150]) {
-      const key = idx + ':' + th;
-      if (d < th && !this.played.has(key)) { this.played.add(key); beep(th === 150 ? 2 : 1, 880); }
+  maybeSay(idx, d, steps) {
+    const st = steps[idx], kmh = (me && me.speed || 0) * 3.6;
+    const far = kmh > 80 ? 1000 : kmh > 50 ? 500 : 230, near = Math.max(60, Math.min(160, kmh * 2.2));
+    const lane = laneId(st), after = steps[idx + 1];
+    if (st.maneuver.type === 'arrive') {
+      if (d < 80 && !this.played.has(idx + ':n')) { this.played.add(idx + ':n'); say(actionIds(st), 2); }
+      return;
+    }
+    if (d < far && d > near * 1.8 && !this.played.has(idx + ':f')) {
+      this.played.add(idx + ':f'); say([distId(d), ...actionIds(st), ...(lane ? [lane] : [])], 1);
+    }
+    if (d < near && !this.played.has(idx + ':n')) {
+      this.played.add(idx + ':n'); this.played.add(idx + ':f');
+      say(['now', ...actionIds(st)], 2);
     }
   }
 };
+// Lane arrows under the manoeuvre banner
+const LANE_SVG = m => { const r = { left: -90, 'sharp left': -135, 'slight left': -45, straight: 0, none: 0, 'slight right': 45, right: 90, 'sharp right': 135, uturn: 180 }[m] ?? 0;
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(${r} 12 14)"><path d="M12 21V6"/><path d="M7 11l5-5 5 5"/></g></svg>`; };
+function laneArrow(l, st) { // the arrow to draw: for the lane(s) you should use, the direction you'll actually take
+  const ind = l.indications || ['straight'], mod = st.maneuver.modifier || 'straight';
+  if (l.valid) return l.valid_indication || (ind.includes(mod) ? mod : ind.find(x => x !== 'none') || 'straight');
+  return ind[0];
+}
+function drawLanes(st, d) {
+  const ln = st && st.intersections?.[0]?.lanes;
+  const show = ln && ln.length >= 2 && d < 800 && ln.some(l => l.valid) && !ln.every(l => l.valid);
+  $('lanes').hidden = !show; if (!show) return;
+  $('lanes').innerHTML = ln.map(l => `<i class="${l.valid ? 'ok' : ''}">${LANE_SVG(laneArrow(l, st))}</i>`).join('');
+}
 
 /* ---------- Overpass (cached 24h) ---------- */
 async function overpass(key, q) {
@@ -926,7 +1012,7 @@ function checkCameras() {
     }
     const lim = parseInt(nearest.tags?.maxspeed);
     camLimit = lim || null; showLimit();
-    if (!warned.has(nearest.id)) { warned.add(nearest.id); beep(3, 1400); }
+    if (!warned.has(nearest.id)) { warned.add(nearest.id); if (clips?.has(V.camera) || kaVoice()) say(['camera']); else beep(3, 1400); }
   } else {
     $('camw').hidden = true; camLimit = null; showLimit();
     if (nearest && nd > CAM_WARN_M * 2) warned.delete(nearest.id);
