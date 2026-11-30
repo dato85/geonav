@@ -199,7 +199,11 @@ async function unshort(u) {
     const addr = q && q.includes(',') ? q.split(',').slice(1).join(',').trim() : '';
     if (ll) { $('dMsg').textContent = ''; showPick({ ...ll, name: name || 'მონიშნული ადგილი', addr, x: 1 }); return; }
     if (q) { // only "Name, street, city": look it up
-      const g = await geocode(q) || (addr && await geocode(addr)) || await geocode(name);
+      // "Name, 8/10, 2/4/6, Nodar Bokhua St, Tbilisi": the street (+ house number) finds it far more often than the business name
+      const sg = q.split(',').map(x => x.trim()).filter(Boolean), k = sg.findIndex((x, i) => i > 0 && i < sg.length - 1 && /[A-Za-zა-ჰ]{3}/.test(x));
+      const city = sg.length > 2 ? sg[sg.length - 1] : '', num = k > 0 ? (sg.slice(1, k).find(x => /^\d/.test(x)) || '').match(/^\d+/) : null;
+      const cands = [k > 0 && num && `${sg[k]} ${num[0]}, ${city}`, k > 0 && `${sg[k]}, ${city}`, name && name + (city ? ', ' + city : ''), q].filter(Boolean);
+      let g = null; for (const c of cands) if ((g = await geocode(c))) break;
       if (my !== unN) return;
       if (g) { $('dMsg').textContent = ''; showPick({ ...g, name: name || q, addr }); return; }
       $('dq').value = name || q; $('dMsg').textContent = ''; return search(name || q, addr);
