@@ -83,7 +83,7 @@ const map = new maplibregl.Map({
   attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, fadeDuration: 150
 });
 window.gnMap = map; // for debugging
-map.touchZoomRotate.disableRotation(); map.touchPitch.disable(); map.keyboard.disableRotation();
+map.keyboard.disableRotation(); // touch: drag, pinch-zoom, two-finger rotate and tilt all work
 let lvT = 0;
 map.on('moveend', () => { clearTimeout(lvT); lvT = setTimeout(() => { const c = map.getCenter(); store.set('lastView2', { lat: c.lat, lng: c.lng, z: Math.round(map.getZoom()) }); }, 2000); });
 let zoomBias = 0; // +/- while navigating
@@ -233,7 +233,7 @@ function frame(now) {
   meMarker.setLngLat([c.lng, c.lat]).setRotation(c.h);
   if (anim.fTo !== shownFrac && (now - anim.lastGrad > 150 || k === 1)) { anim.lastGrad = now; setDone(anim.fFrom + (anim.fTo - anim.fFrom) * k); }
   let more = k < 1;
-  if (follow) {
+  if (follow && !userTouch) {
     const o = { center: [c.lng, c.lat] };
     if (headingUp && (t.kmh == null || t.kmh > 5)) o.bearing = c.h;
     if (navigating) { const z = map.getZoom(), zt = navZoom(t.kmh); if (Math.abs(zt - z) > 0.01) { o.zoom = z + (zt - z) * 0.15; more = true; } }
@@ -299,7 +299,22 @@ $('locate').onclick = () => {
   if (follow && me) { zoomBias = 0; map.easeTo({ center: [me.lng, me.lat], zoom: Math.max(map.getZoom(), 15.5), duration: 500 }); }
   else if (follow) toast('მდებარეობას ვეძებ…');
 };
-map.on('dragstart', () => setFollow(false));
+// Hand gestures: while a finger is on the map the car view never fights you; a real pan/zoom/turn pauses
+// follow mode (◎ brings it back; while navigating it comes back by itself after 15 s).
+let userTouch = false, wheelT = 0, resumeT = 0;
+const cont = map.getCanvasContainer();
+cont.addEventListener('touchstart', () => { userTouch = true; }, { passive: true });
+cont.addEventListener('touchend', e => { if (!e.touches.length) userTouch = false; }, { passive: true });
+cont.addEventListener('touchcancel', () => { userTouch = false; }, { passive: true });
+cont.addEventListener('mousedown', () => { userTouch = true; });
+addEventListener('mouseup', () => { userTouch = false; });
+cont.addEventListener('wheel', () => { userTouch = true; clearTimeout(wheelT); wheelT = setTimeout(() => userTouch = false, 400); }, { passive: true });
+function userMoved(e) {
+  if (!e.originalEvent || !follow) return;
+  follow = false; $('locate').classList.toggle('on', false); // no camera changes here: they would cancel the gesture
+  if (navigating) { clearTimeout(resumeT); resumeT = setTimeout(() => { if (navigating && !follow && !userTouch) setFollow(true); }, 15000); }
+}
+['dragstart', 'zoomstart', 'rotatestart', 'pitchstart'].forEach(ev => map.on(ev, userMoved));
 /* ---------- Search (Nominatim, on submit only: max 1 request per second policy) ---------- */
 let destMarker = null;
 $('searchForm').onsubmit = async e => {
@@ -379,7 +394,7 @@ map.on('contextmenu', e => longPress(e.lngLat));
     t = setTimeout(() => longPress(ll), 600);
   });
   map.on('touchmove', e => { if (Math.abs(e.point.x - sx) + Math.abs(e.point.y - sy) > 10) cancel(); });
-  map.on('touchend', cancel); map.on('touchcancel', cancel); map.on('dragstart', cancel); map.on('zoomstart', cancel);
+  map.on('touchend', cancel); map.on('touchcancel', cancel); map.on('dragstart', cancel); map.on('zoomstart', cancel); map.on('rotatestart', cancel);
 }
 /* ---------- Routing (OSRM) ---------- */
 let route = null, dest = null, stepIdx = 0, lastReroute = 0;
