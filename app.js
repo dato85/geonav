@@ -103,8 +103,8 @@ const STYLE_URL = { day: 'https://tiles.openfreemap.org/styles/liberty', night: 
 const styleCache = {};
 const NAME = ['coalesce', ['get', 'name:ka'], ['get', 'name'], ['get', 'name:latin']];
 const BLD = {
-  day: { fill: '#d9d2c6', line: '#9c9282', ext: ['#e2dcd2', '#c9c0b2', '#aab4c4'] },
-  night: { fill: '#2b313b', line: '#56617a', ext: ['#363d4a', '#46506a', '#5d6b8c'] }
+  day: { fill: '#dcd5c9', line: '#a0958444', ext: ['#e9e3d8', '#d3c9b9', '#b3bccb'] },
+  night: { fill: '#2b313b', line: '#56617a', ext: ['#3b4352', '#4b5670', '#62729a'] }
 };
 async function getStyle(mode) {
   if (!styleCache.liberty) styleCache.liberty = await (await fetch(STYLE_URL.day)).json();
@@ -125,6 +125,18 @@ async function getStyle(mode) {
     const at = layers.findIndex(l => l.type === 'symbol' && /^place_/.test(l.id));
     layers.splice(at < 0 ? layers.length : at, 0, ...pois);
   }
+  // Roads: wider and (at night) brighter so they stand out clearly
+  const ROADX = /rail|path|pedestrian|pier|ferry|hatching|aeroway|transit|oneway|area/;
+  for (const l of layers) {
+    if (l.type !== 'line' || l['source-layer'] !== 'transportation' || ROADX.test(l.id)) continue;
+    l.paint = l.paint || {};
+    if (l.paint['line-width'] != null) l.paint['line-width'] = scaleW(l.paint['line-width'], 1.35);
+    if (mode === 'night' && !/casing/.test(l.id)) {
+      l.paint['line-color'] = /motorway|trunk|primary|major/.test(l.id) ? '#7a8394' : '#525a69';
+      l.paint['line-opacity'] = 1;
+    }
+    if (mode === 'night' && /casing/.test(l.id)) l.paint['line-color'] = '#0e1116';
+  }
   const b = BLD[mode], bi = layers.findIndex(l => l.id === 'building');
   const bld = {
     id: 'building', type: 'fill', source: 'openmaptiles', 'source-layer': 'building', minzoom: 13,
@@ -140,7 +152,7 @@ async function getStyle(mode) {
     layout: { visibility: view === '3d' ? 'visible' : 'none' },
     paint: {
       'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 8], 0, b.ext[0], 20, b.ext[1], 60, b.ext[2]],
-      'fill-extrusion-opacity': 0.92, 'fill-extrusion-vertical-gradient': true,
+      'fill-extrusion-opacity': 0.95, 'fill-extrusion-vertical-gradient': true,
       'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14.5, 0, 15.5, ['coalesce', ['get', 'render_height'], 8]],
       'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0]
     }
@@ -151,8 +163,22 @@ async function getStyle(mode) {
   const fs = layers.findIndex(l => l.type === 'symbol');
   layers.splice(fs, 0, ext);
   src.layers = layers;
+  src.sky = mode === 'day'
+    ? { 'sky-color': '#8fb8e0', 'horizon-color': '#dde6ee', 'fog-color': '#e4e1da', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0.6 }
+    : { 'sky-color': '#0a1020', 'horizon-color': '#1d2738', 'fog-color': '#161b23', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0.4 };
   src.light = { anchor: 'viewport', color: '#ffffff', intensity: mode === 'day' ? 0.35 : 0.25, position: [1.2, 200, 35] };
   return src;
+}
+function scaleW(w, k) { // multiply a line-width value / zoom function by k
+  if (typeof w === 'number') return w * k;
+  if (w && !Array.isArray(w) && w.stops) return { ...w, stops: w.stops.map(([z, v]) => [z, typeof v === 'number' ? v * k : v]) };
+  if (Array.isArray(w) && /^interpolate/.test(w[0]) && Array.isArray(w[2]) && w[2][0] === 'zoom') {
+    const o = w.slice(0, 3); for (let i = 3; i < w.length; i += 2) o.push(w[i], typeof w[i + 1] === 'number' ? w[i + 1] * k : ['*', w[i + 1], k]); return o;
+  }
+  if (Array.isArray(w) && w[0] === 'step' && Array.isArray(w[1]) && w[1][0] === 'zoom') {
+    const o = ['step', w[1], typeof w[2] === 'number' ? w[2] * k : w[2]]; for (let i = 3; i < w.length; i += 2) o.push(w[i], typeof w[i + 1] === 'number' ? w[i + 1] * k : w[i + 1]); return o;
+  }
+  return w;
 }
 let styleMode = null;
 async function loadStyle(mode) {
@@ -320,7 +346,7 @@ let destMarker = null;
 $('searchForm').onsubmit = async e => {
   e.preventDefault();
   const q = $('q').value.trim(); if (!q) return;
-  $('q').blur();
+  $('q').blur(); clearTimeout(sugT); sugN++;
   const c = me || map.getCenter();
   const params = new URLSearchParams({
     q, format: 'jsonv2', limit: 8, addressdetails: 1, 'accept-language': 'ka,en', countrycodes: 'ge',
@@ -341,7 +367,33 @@ $('searchForm').onsubmit = async e => {
     });
   } catch (err) { ul.innerHTML = '<li>შეცდომა: ' + esc(err.message) + '</li>'; }
 };
-// Tap anywhere on the map: show what is there (shop, building, address) with a "go" button
+// Live suggestions while typing: Photon (free OSM geocoder made for search-as-you-type; Nominatim forbids that)
+let sugT = 0, sugN = 0;
+$('q').addEventListener('input', () => {
+  clearTimeout(sugT);
+  const q = $('q').value.trim();
+  if (q.length < 3) { if (!q) $('results').hidden = true; return; }
+  sugT = setTimeout(async () => {
+    const my = ++sugN, c = me || map.getCenter();
+    try {
+      const u = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}&bbox=40.0,41.0,46.8,43.6`;
+      const js = await (await fetch(u)).json();
+      if (my !== sugN || $('q').value.trim() !== q) return;
+      const ul = $('results'); ul.innerHTML = ''; ul.hidden = false; $('dstBox').hidden = true;
+      if (!js.features.length) { ul.innerHTML = '<li>ვერ მოიძებნა · დააჭირე ძებნას</li>'; return; }
+      for (const f of js.features) {
+        const p = f.properties, [lng, lat] = f.geometry.coordinates;
+        const street = [p.street, p.housenumber].filter(Boolean).join(' ');
+        const name = p.name || street || p.city || q;
+        const addr = [p.name && street, p.district || p.locality, p.city || p.county].filter(Boolean).join(', ');
+        const li = document.createElement('li');
+        li.innerHTML = `${esc(name)}<small>${esc(addr)}</small>`;
+        li.onclick = () => { ul.hidden = true; $('q').blur(); setDestination(lat, lng, name, addr); };
+        ul.appendChild(li);
+      }
+    } catch {}
+  }, 350);
+});
 // Tap anywhere on the map: route choice, charger, camera, shop/brand label, or any building/address, with a "go" button
 let lastRev = 0, popup = null, lpFired = 0;
 function openPop(lngLat, el) {
@@ -383,7 +435,7 @@ map.on('click', async e => {
   el.querySelector('.tc-addr').textContent = addr;
   el.querySelector('.tc-go').onclick = () => { closePop(); setDestination(at.lat, at.lng, name, addr); };
 });
-const longPress = ll => { if (Date.now() - lpFired < 1500) return; lpFired = Date.now(); setDestination(ll.lat, ll.lng, 'არჩეული წერტილი', `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`); };
+const longPress = ll => { if (Date.now() - lpFired < 1500) return; lpFired = Date.now(); setDestination(ll.lat, ll.lng, 'არჩეული წერტილი', `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`, true); };
 map.on('contextmenu', e => longPress(e.lngLat));
 { // touch long-press (≈0.6 s without moving) sets the destination
   let t = 0, sx = 0, sy = 0;
@@ -398,11 +450,35 @@ map.on('contextmenu', e => longPress(e.lngLat));
 }
 /* ---------- Routing (OSRM) ---------- */
 let route = null, dest = null, stepIdx = 0, lastReroute = 0;
-async function setDestination(lat, lng, name, addr = '') {
+// A building's main entrance (OSM entrance=main/yes) near the found point, so the route ends at the door, not the back street
+async function findEntrance(lat, lng) {
+  const q = `[out:json][timeout:6];node(around:90,${lat.toFixed(6)},${lng.toFixed(6)})["entrance"~"^(main|yes|home)$"];out;`;
+  const js = await Promise.race([overpassPost(q), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000))]);
+  const rank = e => (e.tags.entrance === 'main' ? 0 : 1) * 1000 + dist({ lat, lng }, { lat: e.lat, lng: e.lon });
+  const best = js.elements.filter(e => e.lat != null && e.tags && e.tags.entrance).sort((a, b) => rank(a) - rank(b))[0];
+  return best ? { lat: best.lat, lng: best.lon, main: best.tags.entrance === 'main' } : null;
+}
+let dragHint = store.get('dragHint', 0), destTok = 0;
+async function setDestination(lat, lng, name, addr = '', exact = false) {
   dest = { lat, lng, name };
   closePop();
-  if (!destMarker) { const el = document.createElement('div'); el.className = 'dest'; destMarker = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(map); }
-  else destMarker.setLngLat([lng, lat]);
+  if (!destMarker) {
+    const el = document.createElement('div'); el.className = 'dest';
+    destMarker = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([lng, lat]).addTo(map);
+    destMarker.on('dragend', () => { // fine-tune the destination by dragging the pin
+      if (!dest) return; const ll = destMarker.getLngLat();
+      dest = { lat: ll.lat, lng: ll.lng, name: dest.name }; calcRoute(false);
+    });
+  } else destMarker.setLngLat([lng, lat]);
+  const tok = ++destTok;
+  if (!exact) {
+    try {
+      const e = await findEntrance(lat, lng);
+      if (e && tok === destTok) { dest = { lat: e.lat, lng: e.lng, name }; destMarker.setLngLat([e.lng, e.lat]); toast(e.main ? 'მარშრუტი მთავარ შესასვლელამდე' : 'მარშრუტი შესასვლელამდე'); }
+    } catch {}
+    if (tok !== destTok) return;
+  }
+  if (dragHint < 3) { dragHint++; store.set('dragHint', dragHint); setTimeout(() => toast('წითელი ნიშნული შეგიძლია გადაათრიო ზუსტ ადგილზე', 4000), 2600); }
   $('dstName').textContent = name; $('dstAddr').textContent = addr;
   $('rDist').textContent = $('rTime').textContent = $('rEta').textContent = '…';
   $('dstBox').hidden = false; $('chgOnRoute').hidden = true;
@@ -713,7 +789,7 @@ function chargerPopup(p) {
   if (!p) return;
   const el = document.createElement('div');
   el.innerHTML = `<b>${esc(p.name)}</b>${p.op && p.op !== p.name ? '<br>' + esc(p.op) : ''}${p.plugs ? '<br>🔌 ' + esc(p.plugs) : ''}<br><small style="color:#9aa3ae">${p.src === 'ocm' ? 'Open Charge Map (CC BY 4.0)' : 'OpenStreetMap'}</small><button class="btn on">წასვლა</button>`;
-  el.querySelector('button').onclick = () => { closePop(); setDestination(p.lat, p.lng, p.name || 'დამტენი', 'დამტენი'); };
+  el.querySelector('button').onclick = () => { closePop(); setDestination(p.lat, p.lng, p.name || 'დამტენი', 'დამტენი', true); };
   openPop([p.lng, p.lat], el);
 }
 $('toggleChargers').onclick = () => { chargersOn = !chargersOn; store.set('chargersOn', chargersOn); drawChargers(); };
@@ -917,7 +993,7 @@ function goPlace(k) {
   const p = store.get('place_' + k);
   if (!p) { toast(`${PL[k].name} ჯერ არ არის შენახული. მოძებნე მისამართი და დააჭირე „შენახვა როგორც ${PL[k].name}“`, 5000); return; }
   $('results').hidden = true;
-  setDestination(p.lat, p.lng, PL[k].name, p.addr || p.name);
+  setDestination(p.lat, p.lng, PL[k].name, p.addr || p.name, true);
 }
 function savePlace(k) {
   if (!dest) return;
