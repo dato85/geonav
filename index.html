@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="style.css?v=62">
+<link rel="stylesheet" href="style.css?v=63">
 </head>
 <body>
 <div id="map"></div>
@@ -72,12 +72,14 @@
 </div>
 <div id="linkPanel" class="card" hidden>
   <div class="shead"><b>📱 ტელეფონი</b><button class="btn sq" id="closeLink"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <div class="lkrow"><div class="lkq"><div id="qr"></div><div class="lkdst"><b>📍 დაასკანერე ტელეფონით</b>და ტელეფონიდან მისამართს მანქანაში გაგზავნი (ძებნა, ბმული, ხმა). GPS-იც აქედან ირთვება. ბმული თუ დაგეკარგა, ისევ დაასკანერე.</div></div><ol class="lksteps" id="lkSteps"></ol></div>
-  <div class="lkurl" id="lkUrl"></div>
+  <div class="lkrow"><div class="lkq"><div id="qr"></div><div class="lkdst"><b>📍 დაასკანერე ტელეფონით</b>ტელეფონიდან მისამართს მანქანაში გაგზავნი. ბმული თუ დაგეკარგა, ისევ დაასკანერე.</div></div><ol class="lksteps" id="lkSteps"></ol></div>
   <div class="fstat" id="lkSt">–</div>
-  <p class="hint">ტელეფონი რომ გაითიშება, აპი თვითონ დაუბრუნდება მანქანის GPS-ს. კოდი ერთხელ სჭირდება: შემდეგ ტელეფონზე იგივე გვერდს გახსნი.</p>
-  <button class="lkalt" id="lkAlt"></button>
-  <div class="lkbtns"><button class="btn" id="lkNew">ახალი კოდი</button><button class="btn" id="lkOff">გამორთვა</button></div>
+  <details class="lkadv"><summary>⚙️ დამატებითი (ტექნიკური)</summary>
+    <div class="lkurl" id="lkUrl"></div>
+    <div class="lktech" id="lkTech"></div>
+    <button class="lkalt" id="lkAlt"></button>
+    <div class="lkbtns"><button class="btn" id="lkNew">ახალი კოდი</button><button class="btn" id="lkOff">გამორთვა</button></div>
+  </details>
 </div>
 <div id="chgPanel" class="card" hidden>
   <div class="shead"><b>⚡ ახლო დამტენები</b><button class="btn sq" id="closeChg"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -145,6 +147,6 @@
 <div id="toast" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js" crossorigin=""></script>
-<script src="gate.js?v=14"></script>
+<script src="gate.js?v=15"></script>
 </body>
 </html>

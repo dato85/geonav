@@ -30,7 +30,7 @@ button.sec{background:var(--s2);color:var(--t);font-size:16px;min-height:50px;ma
 .otr div{flex:1;min-width:0}.otr small{display:block;color:var(--m);font-size:12px}.otr code{font:600 17px ui-monospace,Menlo,monospace;word-break:break-all}
 .otr button{width:auto;min-height:44px;padding:0 14px;font-size:15px;border-radius:10px;flex:none}
 .otr button.done{background:var(--g)}
-#otD summary{cursor:pointer;color:var(--m);font-size:15px;padding:6px 0}
+#gpsD,#ot{width:100%;max-width:420px}#gpsD .ring{margin:8px auto 18px}#gpsD{text-align:left}#gpsD[hidden]{display:none}#gpsD summary,#otD summary{cursor:pointer;color:var(--m);font-size:15px;padding:6px 0}
 hr{border:0;border-top:1px solid #2a3038;margin:18px 0;width:100%}
 #dst{width:100%;max-width:420px;background:#171b21;border:1px solid #2a3038;border-radius:18px;padding:14px;margin-bottom:18px}
 #dst[hidden],#res[hidden],#pick[hidden]{display:none}
@@ -46,7 +46,7 @@ hr{border:0;border-top:1px solid #2a3038;margin:18px 0;width:100%}
 #pick{margin-top:10px;background:var(--s2);border-radius:12px;padding:12px}
 #pick b{display:block}#pick small{color:var(--m);font-size:13px}
 #pick button{margin-top:10px;background:var(--g)}
-#dMsg{color:var(--m);font-size:14px;margin-top:8px;min-height:20px}
+#dMsg{color:var(--m);font-size:14px;margin-top:6px}#dMsg:empty{display:none}
 #paste{min-height:44px;font-size:15px;margin-top:8px}
 </style>
 </head>
@@ -60,12 +60,13 @@ hr{border:0;border-top:1px solid #2a3038;margin:18px 0;width:100%}
   <div id="pick" hidden><b id="pN"></b><small id="pA"></small><button id="send">🚗 მანქანაში გაგზავნა</button></div>
   <div id="dMsg"></div>
 </div>
-<div id="ot" hidden><details id="otD"><summary>⚙️ OwnTracks-ის პარამეტრები (GPS ფონურად)</summary>
+<div id="ot" hidden><details id="otD"><summary>📡 ზუსტი GPS ფონურად, OwnTracks (სურვილისამებრ)</summary>
   <p class="otp">OwnTracks → ⓘ → <b>Settings</b>. თითოეულ ველზე: აქ დააჭირე <b>„კოპირება“</b>, OwnTracks-ში ველს ხანგრძლივად დააჭირე, წაშალე ძველი, <b>Paste</b> და <b>Return</b>.</p>
   <div id="otRows"></div>
   <p class="otp">ბოლოს OwnTracks-ში რეჟიმი <b>Move</b>, დაბრუნდი რუკაზე და დააჭირე <b>⤴</b>. მანქანის ეკრანზე 📱 გამოჩნდება.</p>
-  </details><hr>
+  </details>
 </div>
+<details id="gpsD" class="adv"><summary>📡 ტელეფონის GPS მანქანას (სურვილისამებრ)</summary>
 <div class="ring" id="ring"><div><b id="big">–</b><small id="bigS">სიზუსტე</small></div></div>
 <div id="st">დააჭირე „დაწყებას“</div>
 <div class="grid"><div><b id="spd">–</b><span>კმ/სთ</span></div><div><b id="sent">0</b><span>გაგზავნილი</span></div><div><b id="srv">0/3</b><span>სერვერი</span></div></div>
@@ -76,6 +77,7 @@ hr{border:0;border-top:1px solid #2a3038;margin:18px 0;width:100%}
   <li>სხვა აპზე თუ გადახვალ, ტელეფონი GPS-ის გაგზავნას შეაჩერებს და მანქანა ისევ საკუთარ მდებარეობაზე გადავა.</li>
   <li>მდებარეობა დაშიფრულია. მას მხოლოდ შენი მანქანა ხედავს.</li>
 </ul>
+</details>
 <script src="link.js?v=7"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -84,12 +86,11 @@ const h = location.hash.slice(1);
 let otMode = false;
 if (h.includes('.')) { const [id, key, otk, m] = h.split('.'); pair = { id, key }; if (otk && otk !== 'ot') pair.otk = otk; otMode = otk === 'ot' || m === 'ot'; localStorage.setItem('gnPair', JSON.stringify(pair)); }
 else try { pair = JSON.parse(localStorage.getItem('gnPair')); } catch {}
-if (!pair) { $('st').textContent = 'ჯერ მანქანაში გახსენი პარამეტრები → „ტელეფონის GPS“ და დაასკანერე QR-კოდი'; $('go').hidden = true; }
+if (!pair) { $('st').textContent = 'ჯერ მანქანაში გახსენი პარამეტრები → „📱 ტელეფონი“ და დაასკანერე QR-კოდი'; $('go').hidden = true; $('gpsD').open = true; }
 
 if (pair && otMode) {
   $('ot').hidden = false;
-  if (!localStorage.getItem('gnOtSeen')) { $('otD').open = true; localStorage.setItem('gnOtSeen', '1'); }
-  ['ring', 'st', 'go'].forEach(i => $(i).hidden = true); document.querySelectorAll('.grid,.tip,hr').forEach(e => e.hidden = true);
+  $('gpsD').hidden = true;
   const rows = [['Mode', 'MQTT', 0], ['Host', 'broker.emqx.io', 1], ['Port', '8883', 1], ['Websockets', 'OFF', 0], ['TLS', 'ON', 0], ['Authentication', 'OFF', 0],
     ['UserID', 'gn' + pair.id, 1], ['DeviceID', 'phone', 1], ['TrackerID', 'GN', 1], ['Secret encryption key', pair.otk || pair.key, 1], ['pubTopicBase (Expert Mode)', GeoLink.otTopic(pair), 1],
     ['locatorDisplacement (Expert Mode)', '0', 1], ['locatorInterval (Expert Mode)', '1', 1]];

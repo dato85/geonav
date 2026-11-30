@@ -1276,16 +1276,17 @@ function linkStatus() {
   const up = (phoneRx ? phoneRx.up() : 0) + (otRx ? otRx.up() : 0);
   const OTI = { badkey: '⚠ OwnTracks-იდან შეტყობინება მოვიდა, მაგრამ დაშიფვრის გასაღები არ ემთხვევა. Secret encryption key ზუსტად გადაწერე', plain: '⚠ OwnTracks დაკავშირებულია, მაგრამ დაშიფვრის გარეშე. ჩაწერე Secret encryption key', stale: '⚠ OwnTracks-იდან ძველი მდებარეობა მოვიდა. ტელეფონის საათი შეამოწმე', nonacl: '⚠ დაშიფვრის მოდული ვერ ჩაიტვირთა, გვერდი განაახლე' };
   if (otInfo && OTI[otInfo] && Date.now() - otInfoT < 60000) { $('lkSt').textContent = OTI[otInfo]; return; }
-  $('lkSt').textContent = phoneOn ? `✓ ტელეფონი დაკავშირებულია · ბოლო მდებარეობა ${Math.round((Date.now() - phoneAt) / 1000)} წმ წინ`
-    : !pair ? 'გამორთულია' : (up ? 'ტელეფონს ველოდები…' : 'ინტერნეტს ვუკავშირდები…') + (lkMode === 'ot' ? ` · OwnTracks-ის სერვერთან (emqx) კავშირი: ${otRx && otRx.up() ? '✓ არის' : '✗ არ არის'}${otRx && otRx.subRefused() ? ' (გამოწერა უარყო!)' : ''} · მიღებული შეტყობინებები: ${otRx ? otRx.seen() : 0} · ვუსმენ: ${GeoLink.otTopic(pair)}` : '');
+  $('lkSt').textContent = phoneOn ? '✓ ტელეფონის GPS მუშაობს' : !pair ? 'გამორთულია' : up ? 'მზადაა. დაასკანერე და ტელეფონიდან მისამართი გამოაგზავნე.' : 'ინტერნეტს ვუკავშირდები…';
+  $('lkTech').textContent = !pair ? '' : (phoneOn ? `ბოლო მდებარეობა ${Math.round((Date.now() - phoneAt) / 1000)} წმ წინ (${phoneSrc === 'ot' ? 'OwnTracks' : 'ბრაუზერი'})` : 'ტელეფონის GPS არ მოდის')
+    + ` · სერვერები: ${up}` + (otRx ? ` · OwnTracks (emqx): ${otRx.up() ? '✓' : '✗'}${otRx.subRefused() ? ' (გამოწერა უარყო!)' : ''} · შეტყობინებები: ${otRx.seen()} · ${GeoLink.otTopic(pair)}` : '');
 }
 let qrLib = null;
 function loadQr() {
   return qrLib || (qrLib = new Promise((ok, no) => { if (window.qrcode) return ok(); const sc = document.createElement('script'); sc.src = 'vendor/qrcode.js'; sc.onload = ok; sc.onerror = no; document.head.appendChild(sc); }));
 }
 const LK_STEPS = {
-  web: ['ტელეფონის კამერით დაასკანერე ეს კოდი', 'გახსნილ გვერდზე დააჭირე „დაწყებას“ და მისცე მდებარეობის ნება', 'ტელეფონი დადე და გვერდი გახსნილი დატოვე (ჩაკეცვისას აღარ აგზავნის)'],
-  ot: ['დააყენე უფასო აპი OwnTracks (App Store / Google Play)', 'ტელეფონის კამერით დაასკანერე ეს კოდი: გაიხსნება გვერდი, საიდანაც ყველა მნიშვნელობას დააკოპირებ და OwnTracks-ში ჩასვამ', 'მდებარეობის ნება მიეცი „ყოველთვის“ (Always). OwnTracks-ში რეჟიმი: Move', 'მერე ტელეფონი ჯიბეშიც შეიძლება იყოს, ეკრანი ჩამქრალიც']
+  web: ['ტელეფონის კამერით დაასკანერე ეს კოდი', 'გაიხსნება გვერდი: მოძებნე ან ბმული ჩასვი და „მანქანაში გაგზავნა“', 'მარშრუტი აქ თავისით აიგება'],
+  ot: ['ტელეფონის კამერით დაასკანერე ეს კოდი', 'გაიხსნება გვერდი: მოძებნე ან ბმული ჩასვი და „მანქანაში გაგზავნა“', 'მარშრუტი აქ თავისით აიგება', 'სურვილისამებრ, უფრო ზუსტი GPS: იმავე გვერდის ბოლოში „OwnTracks“ ინსტრუქციაა']
 };
 async function drawQr() {
   $('lkAlt').textContent = lkMode === 'ot' ? 'OwnTracks-ის გარეშე? ბრაუზერის ვარიანტი (ტელეფონზე გვერდი გახსნილი უნდა დარჩეს) →' : '← უკან OwnTracks-ზე (რეკომენდებული)'; $('linkPanel').classList.toggle('ot', lkMode === 'ot');

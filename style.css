@@ -357,3 +357,4 @@ body.day #man .main{background:#56606f}body.day #man .then{background:#4a5361}bo
 
 .lkq{display:flex;flex-direction:column;gap:10px;flex:none}
 .lkdst{width:300px;padding:10px 12px;border-radius:12px;background:rgba(47,123,255,.16);font-size:15px;line-height:1.4}.lkdst b{display:block;font-size:17px;margin-bottom:2px}#linkPanel:not(.ot) .lkdst{width:236px}
+.lkadv{border-top:1px solid var(--s2);padding-top:8px}.lkadv summary{cursor:pointer;color:var(--m);font-size:15px;padding:6px 0}.lkadv[open]>*:not(summary){margin-top:10px}.lktech{font-size:14px;color:var(--m);line-height:1.5;word-break:break-all}
