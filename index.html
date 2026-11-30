@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="style.css?v=60">
+<link rel="stylesheet" href="style.css?v=62">
 </head>
 <body>
 <div id="map"></div>
@@ -71,8 +71,8 @@
   <button class="btn go" id="batOk">შენახვა</button>
 </div>
 <div id="linkPanel" class="card" hidden>
-  <div class="shead"><b>📱 ტელეფონის GPS</b><button class="btn sq" id="closeLink"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <div class="lkrow"><div id="qr"></div><ol class="lksteps" id="lkSteps"></ol></div>
+  <div class="shead"><b>📱 ტელეფონი</b><button class="btn sq" id="closeLink"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="lkrow"><div class="lkq"><div id="qr"></div><div class="lkdst"><b>📍 დაასკანერე ტელეფონით</b>და ტელეფონიდან მისამართს მანქანაში გაგზავნი (ძებნა, ბმული, ხმა). GPS-იც აქედან ირთვება. ბმული თუ დაგეკარგა, ისევ დაასკანერე.</div></div><ol class="lksteps" id="lkSteps"></ol></div>
   <div class="lkurl" id="lkUrl"></div>
   <div class="fstat" id="lkSt">–</div>
   <p class="hint">ტელეფონი რომ გაითიშება, აპი თვითონ დაუბრუნდება მანქანის GPS-ს. კოდი ერთხელ სჭირდება: შემდეგ ტელეფონზე იგივე გვერდს გახსნი.</p>
@@ -113,7 +113,7 @@
     <div class="srow"><span id="myCamsInfo">ჩემი კამერები: 0</span><button class="btn small end" id="clearCams">ყველას წაშლა</button></div>
     <button class="btn srowb" id="shareCams">ჩემი კამერების კოორდინატები</button>
     <textarea id="camsOut" readonly hidden style="width:100%;font-size:22px;font-weight:700;background:var(--s2);color:var(--t);border:1px solid var(--line);border-radius:12px;padding:10px;font-family:monospace;user-select:text;-webkit-user-select:text"></textarea>
-    <button class="btn srowb" id="linkBtn">📱 ტელეფონის GPS (უფრო ზუსტი)</button>
+    <button class="btn srowb" id="linkBtn">📱 ტელეფონი: GPS და მისამართის გაგზავნა (QR)</button>
     <button class="btn srowb" id="funBtn">🎮 გართობა: YouTube, ჭადრაკი, ნარდი, დომინო</button>
     <button class="btn srowb" id="fs">სრული ეკრანი</button>
     <div class="shint" style="text-align:left;user-select:text;-webkit-user-select:text">Tesla-ში სრულ ეკრანზე გასახსნელად (P-ზე მდგომმა) ბრაუზერის მისამართში ჩაწერე:<br><b style="font-size:17px;color:var(--t);word-break:break-all">youtube.com/redirect?q=dato85.github.io/geonav</b><br>უკუსვლის შემდეგ ნავიგაცია თავისით გაგრძელდება, თუ ბრაუზერს ხელახლა გახსნი.</div>

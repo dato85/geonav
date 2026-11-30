@@ -354,3 +354,6 @@ body.day #man .main{background:#56606f}body.day #man .then{background:#4a5361}bo
 .lkalt{background:none;border:0;color:var(--m);font:inherit;font-size:14px;text-decoration:underline;text-align:left;padding:4px 0;cursor:pointer}
 
 #chgUl li.cnt{background:none;color:var(--m);font-size:16px;min-height:0;padding:2px 4px;cursor:default}#chgUl li.cnt b{color:var(--t)}
+
+.lkq{display:flex;flex-direction:column;gap:10px;flex:none}
+.lkdst{width:300px;padding:10px 12px;border-radius:12px;background:rgba(47,123,255,.16);font-size:15px;line-height:1.4}.lkdst b{display:block;font-size:17px;margin-bottom:2px}#linkPanel:not(.ot) .lkdst{width:236px}
