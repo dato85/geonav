@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101317">
-<title>GeoNav · ტელეფონის GPS</title>
+<title>GeoNav · ტელეფონი</title>
 <style>
 :root{--bg:#101317;--s2:#1f242c;--t:#f4f6f8;--m:#9aa3ae;--a:#2f7bff;--g:#2fbf71;--r:#ff4d55}
 *{box-sizing:border-box}
@@ -30,16 +30,41 @@ button.sec{background:var(--s2);color:var(--t);font-size:16px;min-height:50px;ma
 .otr div{flex:1;min-width:0}.otr small{display:block;color:var(--m);font-size:12px}.otr code{font:600 17px ui-monospace,Menlo,monospace;word-break:break-all}
 .otr button{width:auto;min-height:44px;padding:0 14px;font-size:15px;border-radius:10px;flex:none}
 .otr button.done{background:var(--g)}
+#otD summary{cursor:pointer;color:var(--m);font-size:15px;padding:6px 0}
 hr{border:0;border-top:1px solid #2a3038;margin:18px 0;width:100%}
+#dst{width:100%;max-width:420px;background:#171b21;border:1px solid #2a3038;border-radius:18px;padding:14px;margin-bottom:18px}
+#dst[hidden],#res[hidden],#pick[hidden]{display:none}
+#dst h2{font-size:19px;margin:0 0 10px}
+.qrow{display:flex;gap:8px}
+.qrow input{flex:1;min-width:0;font:inherit;font-size:17px;background:var(--s2);color:var(--t);border:1px solid #2a3038;border-radius:12px;padding:12px}
+.qrow button{width:54px;min-height:50px;padding:0;border-radius:12px;background:var(--s2);color:var(--t);display:grid;place-items:center}
+.qrow button[hidden]{display:none}
+.qrow button.rec{background:var(--r);color:#fff;animation:p 1s infinite}
+#res{list-style:none;margin:8px 0 0;padding:0;max-height:46vh;overflow:auto}
+#res li{background:var(--s2);border-radius:12px;padding:10px 12px;margin:6px 0;cursor:pointer}
+#res li small{display:block;color:var(--m);font-size:13px}
+#pick{margin-top:10px;background:var(--s2);border-radius:12px;padding:12px}
+#pick b{display:block}#pick small{color:var(--m);font-size:13px}
+#pick button{margin-top:10px;background:var(--g)}
+#dMsg{color:var(--m);font-size:14px;margin-top:8px;min-height:20px}
+#paste{min-height:44px;font-size:15px;margin-top:8px}
 </style>
 </head>
 <body>
-<h1>📱 ტელეფონის GPS → მანქანის ეკრანი</h1>
-<div id="ot" hidden>
+<h1>📱 GeoNav ტელეფონი</h1>
+<div id="dst" hidden>
+  <h2>📍 სად მიდიხარ?</h2>
+  <div class="qrow"><input id="dq" type="search" placeholder="მისამართი ან ბმული (WhatsApp, Maps…)" autocomplete="off" enterkeyhint="search"><button id="mic" title="ხმით" aria-label="ხმით ძებნა"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button></div>
+  <button class="sec" id="paste">📋 ბმულის ჩასმა</button>
+  <ul id="res" hidden></ul>
+  <div id="pick" hidden><b id="pN"></b><small id="pA"></small><button id="send">🚗 მანქანაში გაგზავნა</button></div>
+  <div id="dMsg"></div>
+</div>
+<div id="ot" hidden><details id="otD"><summary>⚙️ OwnTracks-ის პარამეტრები (GPS ფონურად)</summary>
   <p class="otp">OwnTracks → ⓘ → <b>Settings</b>. თითოეულ ველზე: აქ დააჭირე <b>„კოპირება“</b>, OwnTracks-ში ველს ხანგრძლივად დააჭირე, წაშალე ძველი, <b>Paste</b> და <b>Return</b>.</p>
   <div id="otRows"></div>
   <p class="otp">ბოლოს OwnTracks-ში რეჟიმი <b>Move</b>, დაბრუნდი რუკაზე და დააჭირე <b>⤴</b>. მანქანის ეკრანზე 📱 გამოჩნდება.</p>
-  <hr>
+  </details><hr>
 </div>
 <div class="ring" id="ring"><div><b id="big">–</b><small id="bigS">სიზუსტე</small></div></div>
 <div id="st">დააჭირე „დაწყებას“</div>
@@ -51,7 +76,7 @@ hr{border:0;border-top:1px solid #2a3038;margin:18px 0;width:100%}
   <li>სხვა აპზე თუ გადახვალ, ტელეფონი GPS-ის გაგზავნას შეაჩერებს და მანქანა ისევ საკუთარ მდებარეობაზე გადავა.</li>
   <li>მდებარეობა დაშიფრულია. მას მხოლოდ შენი მანქანა ხედავს.</li>
 </ul>
-<script src="link.js?v=6"></script>
+<script src="link.js?v=7"></script>
 <script>
 const $ = id => document.getElementById(id);
 let pair = null;
@@ -63,6 +88,7 @@ if (!pair) { $('st').textContent = 'ჯერ მანქანაში გა
 
 if (pair && otMode) {
   $('ot').hidden = false;
+  if (!localStorage.getItem('gnOtSeen')) { $('otD').open = true; localStorage.setItem('gnOtSeen', '1'); }
   ['ring', 'st', 'go'].forEach(i => $(i).hidden = true); document.querySelectorAll('.grid,.tip,hr').forEach(e => e.hidden = true);
   const rows = [['Mode', 'MQTT', 0], ['Host', 'broker.emqx.io', 1], ['Port', '8883', 1], ['Websockets', 'OFF', 0], ['TLS', 'ON', 0], ['Authentication', 'OFF', 0],
     ['UserID', 'gn' + pair.id, 1], ['DeviceID', 'phone', 1], ['TrackerID', 'GN', 1], ['Secret encryption key', pair.otk || pair.key, 1], ['pubTopicBase (Expert Mode)', GeoLink.otTopic(pair), 1],
@@ -103,6 +129,92 @@ $('stop').onclick = () => {
   try { lock && lock.release(); } catch {} lock = null;
   $('go').hidden = false; $('stop').hidden = true; $('st').textContent = 'გაჩერებულია'; state();
 };
+
+/* ---------- Remote: pick a destination here, the car builds the route ---------- */
+let dlink = null, pick = null, sT = 0, sN = 0, here = null;
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const okLL = (a, b) => isFinite(a) && isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0);
+function parseLoc(t) {
+  t = String(t || '').trim(); if (!t) return null;
+  let u = t; try { u = decodeURIComponent(t.replace(/\+/g, ' ')); } catch {}
+  const pats = [/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /@(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /[?&](?:q|ll|query|destination|daddr|center|sll)=(?:loc:)?(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /geo:(-?\d+\.\d+),\s*(-?\d+\.\d+)/,
+    /(?:^|[\s(])(-?\d{1,2}\.\d{3,})\s*[,;\s]\s*(-?\d{1,3}\.\d{3,})(?:$|[\s)])/];
+  for (const r of pats) { const m = u.match(r); if (m && okLL(+m[1], +m[2])) return { lat: +m[1], lng: +m[2] }; }
+  return null;
+}
+function nameOf(t) { // Google/Apple links often carry the place name: /place/<name>/ or q=<name>
+  let u = t; try { u = decodeURIComponent(t.replace(/\+/g, ' ')); } catch {}
+  const m = u.match(/\/place\/([^/@?]+)/) || u.match(/[?&]q=([^&]+)/);
+  return m && !/^-?\d/.test(m[1]) ? m[1].trim().slice(0, 80) : '';
+}
+function showPick(p) {
+  pick = p; $('res').hidden = true; $('pick').hidden = false;
+  $('pN').textContent = p.name; $('pA').textContent = p.addr || `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;
+  $('send').disabled = false; $('send').textContent = '🚗 მანქანაში გაგზავნა'; $('dMsg').textContent = '';
+}
+async function rev(lat, lng) {
+  try { const j = await (await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&limit=1`)).json(); const p = j.features[0].properties;
+    return { name: p.name || [p.street, p.housenumber].filter(Boolean).join(' ') || '', addr: [p.street && p.name ? [p.street, p.housenumber].filter(Boolean).join(' ') : '', p.city || p.county].filter(Boolean).join(', ') };
+  } catch { return { name: '', addr: '' }; }
+}
+async function fromText(t) {
+  const ll = parseLoc(t);
+  if (ll) { const n = nameOf(t); showPick({ ...ll, name: n || 'მონიშნული ადგილი', addr: '', x: 1 }); if (!n) { const r = await rev(ll.lat, ll.lng); if (pick && pick.lat === ll.lat && r.name) { pick.name = r.name; pick.addr = r.addr; showPick(pick); } } return true; }
+  if (/goo\.gl|maps\.app|g\.co\//.test(t)) { $('dMsg').textContent = 'ეს მოკლე ბმულია. გახსენი, რუკაზე ადგილს დააჭირე „გაზიარება“ ან დააკოპირე კოორდინატები და ისე ჩასვი.'; return true; }
+  return false;
+}
+async function search(q) {
+  const my = ++sN; $('pick').hidden = true;
+  try {
+    const c = here ? `&lat=${here.lat.toFixed(4)}&lon=${here.lng.toFixed(4)}` : '&lat=41.7151&lon=44.8271';
+    const js = await (await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8${c}&bbox=40.0,41.0,46.8,43.6`)).json();
+    if (my !== sN) return;
+    const ul = $('res'); ul.hidden = false;
+    if (!js.features.length) { ul.innerHTML = '<li>ვერ მოიძებნა</li>'; return; }
+    ul.innerHTML = js.features.map((f, i) => { const p = f.properties, st = [p.street, p.housenumber].filter(Boolean).join(' ');
+      return `<li data-i="${i}">${esc(p.name || st || p.city || '?')}<small>${esc([p.name ? st : '', p.city || p.county].filter(Boolean).join(', '))}</small></li>`; }).join('');
+    ul.querySelectorAll('li[data-i]').forEach(li => li.onclick = () => { const f = js.features[+li.dataset.i], p = f.properties, [lng, lat] = f.geometry.coordinates, st = [p.street, p.housenumber].filter(Boolean).join(' ');
+      showPick({ lat, lng, name: p.name || st || p.city || 'ადგილი', addr: [p.name ? st : '', p.city || p.county].filter(Boolean).join(', ') }); });
+  } catch { if (my === sN) $('dMsg').textContent = 'ძებნა ვერ მოხერხდა. ინტერნეტი შეამოწმე.'; }
+}
+if (pair) {
+  $('dst').hidden = false;
+  try { navigator.geolocation.getCurrentPosition(p => here = { lat: p.coords.latitude, lng: p.coords.longitude }, () => {}, { maximumAge: 600000, timeout: 8000 }); } catch {}
+  $('dq').addEventListener('input', () => {
+    clearTimeout(sT); const q = $('dq').value.trim(); $('dMsg').textContent = '';
+    if (parseLoc(q)) { fromText(q); return; }
+    if (q.length < 3) { $('res').hidden = true; return; }
+    sT = setTimeout(() => search(q), 350);
+  });
+  $('dq').addEventListener('keydown', e => { if (e.key === 'Enter') { const q = $('dq').value.trim(); clearTimeout(sT); fromText(q).then(ok => { if (!ok && q) search(q); }); $('dq').blur(); } });
+  $('paste').onclick = async () => {
+    let t = '';
+    try { t = await navigator.clipboard.readText(); } catch { $('dMsg').textContent = 'ბმული ველში ჩასვი: ხანგრძლივად დააჭირე → Paste'; $('dq').focus(); return; }
+    $('dq').value = t; if (!(await fromText(t))) { if (t.trim()) search(t.trim()); else $('dMsg').textContent = 'ბუფერი ცარიელია'; }
+  };
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) $('mic').hidden = true;
+  else $('mic').onclick = () => {
+    const r = new SR(); r.lang = 'ka-GE'; r.interimResults = false; r.maxAlternatives = 1;
+    $('mic').classList.add('rec'); $('dMsg').textContent = 'თქვი, სად მიდიხარ…';
+    r.onresult = e => { const t = e.results[0][0].transcript; $('dq').value = t; $('dMsg').textContent = ''; search(t); };
+    r.onerror = e => { $('dMsg').textContent = e.error === 'not-allowed' ? 'მიკროფონის ნება არ მისცე' : e.error === 'language-not-supported' ? 'ამ ტელეფონს ქართული ხმა არ აქვს. გამოიყენე კლავიატურის მიკროფონი (Gboard).' : 'ვერ გავიგე, სცადე თავიდან'; };
+    r.onend = () => $('mic').classList.remove('rec');
+    try { r.start(); } catch { $('mic').classList.remove('rec'); }
+  };
+  $('send').onclick = async () => {
+    if (!pick) return;
+    const b = $('send'); b.disabled = true; b.textContent = 'ვაგზავნი…';
+    try {
+      dlink = dlink || (link && link.up() ? link : await GeoLink.sender(pair));
+      const msg = { t: 'dest', id: Math.random().toString(36).slice(2, 10), at: Date.now(), lat: +pick.lat.toFixed(6), lng: +pick.lng.toFixed(6), name: pick.name, addr: pick.addr || '', x: pick.x ? 1 : 0 };
+      let n = 0; for (let i = 0; i < 12 && n === 0; i++) { n = await dlink.send(msg, true); if (!n) await new Promise(r => setTimeout(r, 500)); }
+      if (!n) throw 0;
+      for (let i = 0; i < 2; i++) { await new Promise(r => setTimeout(r, 900)); await dlink.send(msg, true); }
+      b.textContent = '✓ გაიგზავნა'; $('dMsg').textContent = 'მანქანაში მარშრუტი მაშინვე აიგება. თუ მანქანა ახლა გამორთულია, ჩართვისას აიგება (2 საათის განმავლობაში).';
+    } catch { b.disabled = false; b.textContent = '🚗 მანქანაში გაგზავნა'; $('dMsg').textContent = 'ვერ გაიგზავნა. ინტერნეტი შეამოწმე და თავიდან სცადე.'; }
+  };
+}
 </script>
 </body>
 </html>

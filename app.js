@@ -1247,6 +1247,7 @@ const phoneUrl = ot => location.origin + location.pathname.replace(/[^/]*$/, '')
 async function phoneStart() {
   if (!pair || phoneRx || !window.GeoLink || !(window.crypto && crypto.subtle)) return;
   const fix = src => o => {
+    if (o.t === 'dest') return phoneDest(o);
     if (typeof o.la !== 'number' || typeof o.ln !== 'number') return;
     phoneAt = Date.now(); phoneSrc = src;
     if (!phoneOn) { phoneOn = true; $('phoneDot').hidden = false; toast('📱 ტელეფონის GPS ჩაირთო'); }
@@ -1256,6 +1257,16 @@ async function phoneStart() {
   phoneRx = await GeoLink.receiver(pair, fix('web'), linkStatus);
   if (!window.nacl) await new Promise(ok => { const sc = document.createElement('script'); sc.src = 'vendor/nacl-fast.min.js'; sc.onload = sc.onerror = ok; document.head.appendChild(sc); });
   if (pair && !otRx) otRx = GeoLink.receiverOT(pair, fix('ot'), linkStatus, k => { otInfo = k; otInfoT = Date.now(); linkStatus(); });
+}
+// Destination sent from the phone ("Send to car"). It is retained on the broker, so a car that comes online later still gets it (for 2 h).
+function phoneDest(o) {
+  if (typeof o.lat !== 'number' || typeof o.lng !== 'number' || !o.id) return;
+  const seen = store.get('destSeen', []);
+  if (seen.includes(o.id) || !(Date.now() - (o.at || 0) < 2 * 3600e3)) return;
+  store.set('destSeen', [o.id, ...seen].slice(0, 20));
+  const name = String(o.name || 'ტელეფონიდან').slice(0, 80), addr = String(o.addr || '').slice(0, 120);
+  toast('📱 ტელეფონიდან: ' + name, 3500);
+  setDestination(o.lat, o.lng, name, addr, !!o.x);
 }
 const phoneFresh = () => Date.now() - phoneAt < (phoneSrc === 'ot' ? 2500 : 4000);
 function phoneStop() { if (phoneRx) phoneRx.close(); if (otRx) otRx.close(); phoneRx = otRx = null; phoneOn = false; phoneAt = 0; $('phoneDot').hidden = true; }

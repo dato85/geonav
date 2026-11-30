@@ -58,7 +58,7 @@ window.GeoLink = (() => {
         this.onMsg(b.slice(off), td.decode(b.slice(2, 2 + tl)));
       }
     }
-    send(payload) { if (!this.up || !this.ws) return false; try { this.ws.send(pkt(0x30, Uint8Array.from([...str(this.topic), ...payload]))); return true; } catch { return false; } }
+    send(payload, retain) { if (!this.up || !this.ws) return false; try { this.ws.send(pkt(retain ? 0x31 : 0x30, Uint8Array.from([...str(this.topic), ...payload]))); return true; } catch { return false; } }
     close() { this.closed = true; clearInterval(this.ping); clearTimeout(this.rt); try { this.ws && this.ws.close(); } catch {} }
   }
 
@@ -68,11 +68,11 @@ window.GeoLink = (() => {
     const conns = BROKERS.map(u => new Conn(u, topic, null, () => onState && onState(conns.filter(c => c.up).length)));
     let seq = 0; const sid = b64u.enc(rnd(4));
     return {
-      async send(obj) {
+      async send(obj, retain) {
         const iv = rnd(12), data = te.encode(JSON.stringify({ ...obj, s: ++seq, r: sid }));
         const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data));
         const msg = new Uint8Array(12 + ct.length); msg.set(iv); msg.set(ct, 12);
-        return conns.map(c => c.send(msg)).filter(Boolean).length;
+        return conns.map(c => c.send(msg, retain)).filter(Boolean).length;
       },
       up: () => conns.filter(c => c.up).length,
       close: () => conns.forEach(c => c.close())
