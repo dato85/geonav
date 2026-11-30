@@ -10,6 +10,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--t);font:17px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:24px 18px calc(24px + env(safe-area-inset-bottom))}
 h1{font-size:22px;margin:4px 0 18px;text-align:center}
+.ring[hidden],.grid[hidden],.tip[hidden]{display:none}
 .ring{width:210px;height:210px;border-radius:50%;display:grid;place-items:center;background:var(--s2);margin:8px 0 18px;position:relative}
 .ring::before{content:'';position:absolute;inset:-6px;border-radius:50%;border:6px solid #2a3038}
 .ring.on::before{border-color:var(--g);animation:p 2s infinite}
@@ -23,10 +24,23 @@ button{font:inherit;font-weight:700;border:0;border-radius:16px;min-height:60px;
 button.sec{background:var(--s2);color:var(--t);font-size:16px;min-height:50px;margin-top:10px}
 .tip{color:var(--m);font-size:14px;max-width:420px;margin-top:18px}
 .tip li{margin:4px 0}
+.otp{color:var(--m);font-size:15px;max-width:420px}.otp b{color:var(--t)}
+#ot{width:100%;max-width:420px}
+.otr{display:flex;align-items:center;gap:10px;background:var(--s2);border-radius:12px;padding:10px 12px;margin:8px 0}
+.otr div{flex:1;min-width:0}.otr small{display:block;color:var(--m);font-size:12px}.otr code{font:600 17px ui-monospace,Menlo,monospace;word-break:break-all}
+.otr button{width:auto;min-height:44px;padding:0 14px;font-size:15px;border-radius:10px;flex:none}
+.otr button.done{background:var(--g)}
+hr{border:0;border-top:1px solid #2a3038;margin:18px 0;width:100%}
 </style>
 </head>
 <body>
 <h1>📱 ტელეფონის GPS → მანქანის ეკრანი</h1>
+<div id="ot" hidden>
+  <p class="otp">OwnTracks → ⓘ → <b>Settings</b>. თითოეულ ველზე: აქ დააჭირე <b>„კოპირება“</b>, OwnTracks-ში ველს ხანგრძლივად დააჭირე, წაშალე ძველი, <b>Paste</b> და <b>Return</b>.</p>
+  <div id="otRows"></div>
+  <p class="otp">ბოლოს OwnTracks-ში რეჟიმი <b>Move</b>, დაბრუნდი რუკაზე და დააჭირე <b>⤴</b>. მანქანის ეკრანზე 📱 გამოჩნდება.</p>
+  <hr>
+</div>
 <div class="ring" id="ring"><div><b id="big">–</b><small id="bigS">სიზუსტე</small></div></div>
 <div id="st">დააჭირე „დაწყებას“</div>
 <div class="grid"><div><b id="spd">–</b><span>კმ/სთ</span></div><div><b id="sent">0</b><span>გაგზავნილი</span></div><div><b id="srv">0/3</b><span>სერვერი</span></div></div>
@@ -37,15 +51,29 @@ button.sec{background:var(--s2);color:var(--t);font-size:16px;min-height:50px;ma
   <li>სხვა აპზე თუ გადახვალ, ტელეფონი GPS-ის გაგზავნას შეაჩერებს და მანქანა ისევ საკუთარ მდებარეობაზე გადავა.</li>
   <li>მდებარეობა დაშიფრულია. მას მხოლოდ შენი მანქანა ხედავს.</li>
 </ul>
-<script src="link.js?v=5"></script>
+<script src="link.js?v=6"></script>
 <script>
 const $ = id => document.getElementById(id);
 let pair = null;
 const h = location.hash.slice(1);
-if (h.includes('.')) { const [id, key] = h.split('.'); pair = { id, key }; localStorage.setItem('gnPair', JSON.stringify(pair)); }
+let otMode = false;
+if (h.includes('.')) { const [id, key, otk, m] = h.split('.'); pair = { id, key }; if (otk && otk !== 'ot') pair.otk = otk; otMode = otk === 'ot' || m === 'ot'; localStorage.setItem('gnPair', JSON.stringify(pair)); }
 else try { pair = JSON.parse(localStorage.getItem('gnPair')); } catch {}
 if (!pair) { $('st').textContent = 'ჯერ მანქანაში გახსენი პარამეტრები → „ტელეფონის GPS“ და დაასკანერე QR-კოდი'; $('go').hidden = true; }
 
+if (pair && otMode) {
+  $('ot').hidden = false;
+  ['ring', 'st', 'go'].forEach(i => $(i).hidden = true); document.querySelectorAll('.grid,.tip,hr').forEach(e => e.hidden = true);
+  const rows = [['Mode', 'MQTT', 0], ['Host', 'broker.emqx.io', 1], ['Port', '8883', 1], ['Websockets', 'OFF', 0], ['TLS', 'ON', 0], ['Authentication', 'OFF', 0],
+    ['UserID', 'gn' + pair.id, 1], ['DeviceID', 'phone', 1], ['TrackerID', 'GN', 1], ['Secret encryption key', pair.otk || pair.key, 1], ['pubTopicBase (Expert Mode)', GeoLink.otTopic(pair), 1],
+    ['locatorDisplacement (Expert Mode)', '0', 1], ['locatorInterval (Expert Mode)', '1', 1]];
+  $('otRows').innerHTML = rows.map(([k, v, c], i) => `<div class="otr"><div><small>${k}</small><code>${v}</code></div>${c ? `<button data-i="${i}">კოპირება</button>` : ''}</div>`).join('');
+  $('otRows').querySelectorAll('button').forEach(b => b.onclick = async () => {
+    const v = rows[+b.dataset.i][1];
+    try { await navigator.clipboard.writeText(v); } catch { const t = document.createElement('textarea'); t.value = v; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+    b.textContent = '✓ დაკოპირდა'; b.classList.add('done');
+  });
+}
 let link = null, watch = null, lock = null, sent = 0, lastFix = 0;
 async function wake() { try { if ('wakeLock' in navigator) lock = await navigator.wakeLock.request('screen'); } catch {} }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && watch != null) wake(); });

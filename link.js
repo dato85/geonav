@@ -50,9 +50,12 @@ window.GeoLink = (() => {
         this.up = true; this.wait = 1000; this.onState();
         if (this.onMsg) this.ws.send(pkt(0x82, Uint8Array.from([0, 1, ...str(this.topic), 0])));
         clearInterval(this.ping); this.ping = setInterval(() => { try { this.ws && this.ws.send(Uint8Array.from([0xC0, 0])); } catch {} }, 20000);
-      } else if (t === 3 && this.onMsg) { // PUBLISH (QoS 0)
+      } else if (t === 9) { // SUBACK: 0x80 = the broker refused the subscription
+        this.subOk = b[2] !== 0x80; this.onState();
+      } else if (t === 3 && this.onMsg) { // PUBLISH
         const tl = (b[0] << 8) | b[1]; let off = 2 + tl; if ((h >> 1) & 3) off += 2;
-        this.onMsg(b.slice(off));
+        this.seen = (this.seen || 0) + 1;
+        this.onMsg(b.slice(off), td.decode(b.slice(2, 2 + tl)));
       }
     }
     send(payload) { if (!this.up || !this.ws) return false; try { this.ws.send(pkt(0x30, Uint8Array.from([...str(this.topic), ...payload]))); return true; } catch { return false; } }
@@ -95,9 +98,10 @@ window.GeoLink = (() => {
   const OT_HOST = 'broker.emqx.io';
   function otConfig(pair) {
     return { _type: 'configuration', mode: 0, host: OT_HOST, port: 8883, tls: true, auth: false,
-      clientId: 'gn' + pair.id, deviceId: 'phone', tid: 'GN', pubTopicBase: 'owntracks/gn' + pair.id + '/phone',
+      clientId: 'gn' + pair.id, deviceId: 'phone', tid: 'GN', pubTopicBase: otTopic(pair),
       encryptionKey: pair.otk || pair.key, monitoring: 2, locatorInterval: 1, moveModeLocatorInterval: 1, locatorDisplacement: 0 };
   }
+  const otTopic = pair => 'owntracks/gn' + pair.id + '/phone';
   const otUrl = pair => 'owntracks:///config?inline=' + btoa(JSON.stringify(otConfig(pair)));
   function receiverOT(pair, onFix, onState, onInfo) {
     const key = new Uint8Array(32); key.set(te.encode(pair.otk || pair.key).slice(0, 32));
@@ -118,8 +122,8 @@ window.GeoLink = (() => {
         onFix({ la: o.lat, ln: o.lon, ac: o.acc, sp: o.vel != null ? o.vel / 3.6 : null, hd: o.cog });
       } catch {}
     };
-    const conns = BROKERS.filter(u => u.includes(OT_HOST) || BROKERS.length === 1).map(u => new Conn(u, 'owntracks/gn' + pair.id + '/#', got, () => onState && onState(conns.filter(c => c.up).length)));
-    return { up: () => conns.filter(c => c.up).length, close: () => conns.forEach(c => c.close()) };
+    const conns = BROKERS.filter(u => u.includes(OT_HOST) || BROKERS.length === 1).map(u => new Conn(u, otTopic(pair), got, () => onState && onState(conns.filter(c => c.up).length)));
+    return { up: () => conns.filter(c => c.up).length, seen: () => conns.reduce((a, c) => a + (c.seen || 0), 0), subRefused: () => conns.some(c => c.subOk === false), close: () => conns.forEach(c => c.close()) };
   }
   // Raw helpers (access control): listen on a topic / send one message a few times
   function listen(topic, cb, onState) { const conns = BROKERS.map(u => new Conn(u, topic, cb, () => onState && onState(conns.filter(c => c.up).length))); return { up: () => conns.filter(c => c.up).length, close: () => conns.forEach(c => c.close()) }; }
@@ -130,5 +134,5 @@ window.GeoLink = (() => {
     for (let i = 0; i < times; i++) { ok = Math.max(ok, conns.map(c => c.send(bytes)).filter(Boolean).length); await new Promise(r => setTimeout(r, 900)); }
     conns.forEach(c => c.close()); return ok;
   }
-  return { newPair, sender, receiver, receiverOT, otUrl, otConfig, b64u, listen, shout };
+  return { newPair, sender, receiver, receiverOT, otUrl, otConfig, otTopic, b64u, listen, shout };
 })();

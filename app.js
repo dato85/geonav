@@ -1237,7 +1237,7 @@ setInterval(() => wxLoad(), 60e3);
 /* ---------- Phone GPS: the phone sends its (better) GPS to this screen, encrypted; car GPS is the fallback ---------- */
 let otInfo = '', otInfoT = 0;
 let pair = store.get('pair', null), phoneRx = null, otRx = null, phoneAt = 0, phoneOn = false, phoneSrc = 'web', lkMode = store.get('lkMode', 'web');
-const phoneUrl = () => location.origin + location.pathname.replace(/[^/]*$/, '') + 'phone.html#' + pair.id + '.' + pair.key;
+const phoneUrl = ot => location.origin + location.pathname.replace(/[^/]*$/, '') + 'phone.html#' + pair.id + '.' + pair.key + (pair.otk ? '.' + pair.otk : '') + (ot ? '.ot' : '');
 async function phoneStart() {
   if (!pair || phoneRx || !window.GeoLink || !(window.crypto && crypto.subtle)) return;
   const fix = src => o => {
@@ -1260,7 +1260,7 @@ function linkStatus() {
   const OTI = { badkey: '⚠ OwnTracks-იდან შეტყობინება მოვიდა, მაგრამ დაშიფვრის გასაღები არ ემთხვევა. Secret encryption key ზუსტად გადაწერე', plain: '⚠ OwnTracks დაკავშირებულია, მაგრამ დაშიფვრის გარეშე. ჩაწერე Secret encryption key', stale: '⚠ OwnTracks-იდან ძველი მდებარეობა მოვიდა. ტელეფონის საათი შეამოწმე', nonacl: '⚠ დაშიფვრის მოდული ვერ ჩაიტვირთა, გვერდი განაახლე' };
   if (otInfo && OTI[otInfo] && Date.now() - otInfoT < 60000) { $('lkSt').textContent = OTI[otInfo]; return; }
   $('lkSt').textContent = phoneOn ? `✓ ტელეფონი დაკავშირებულია · სიზუსტე ${me && me.acc ? Math.round(me.acc) + ' მ' : '–'}`
-    : !pair ? 'გამორთულია' : (up ? 'ტელეფონს ველოდები…' : 'ინტერნეტს ვუკავშირდები…') + (lkMode === 'ot' ? ` · OwnTracks-ის სერვერთან (emqx) კავშირი: ${otRx && otRx.up() ? '✓ არის' : '✗ არ არის'} · ვუსმენ: owntracks/gn${pair.id}/phone` : '');
+    : !pair ? 'გამორთულია' : (up ? 'ტელეფონს ველოდები…' : 'ინტერნეტს ვუკავშირდები…') + (lkMode === 'ot' ? ` · OwnTracks-ის სერვერთან (emqx) კავშირი: ${otRx && otRx.up() ? '✓ არის' : '✗ არ არის'}${otRx && otRx.subRefused() ? ' (გამოწერა უარყო!)' : ''} · მიღებული შეტყობინებები: ${otRx ? otRx.seen() : 0} · ვუსმენ: ${GeoLink.otTopic(pair)}` : '');
 }
 let qrLib = null;
 function loadQr() {
@@ -1268,12 +1268,12 @@ function loadQr() {
 }
 const LK_STEPS = {
   web: ['ტელეფონის კამერით დაასკანერე ეს კოდი', 'გახსნილ გვერდზე დააჭირე „დაწყებას“ და მისცე მდებარეობის ნება', 'ტელეფონი დადე და გვერდი გახსნილი დატოვე (ჩაკეცვისას აღარ აგზავნის)'],
-  ot: ['დააყენე უფასო აპი OwnTracks (App Store / Google Play)', 'ტელეფონის კამერით დაასკანერე ეს კოდი და OwnTracks-ში დაადასტურე პარამეტრების იმპორტი', 'მდებარეობის ნება მიეცი „ყოველთვის“ (Always). OwnTracks-ში რეჟიმი: Move', 'მერე ტელეფონი ჯიბეშიც შეიძლება იყოს, ეკრანი ჩამქრალიც']
+  ot: ['დააყენე უფასო აპი OwnTracks (App Store / Google Play)', 'ტელეფონის კამერით დაასკანერე ეს კოდი: გაიხსნება გვერდი, საიდანაც ყველა მნიშვნელობას დააკოპირებ და OwnTracks-ში ჩასვამ', 'მდებარეობის ნება მიეცი „ყოველთვის“ (Always). OwnTracks-ში რეჟიმი: Move', 'მერე ტელეფონი ჯიბეშიც შეიძლება იყოს, ეკრანი ჩამქრალიც']
 };
 async function drawQr() {
   document.querySelectorAll('#lkMode button').forEach(b => b.classList.toggle('on', b.dataset.m === lkMode)); $('linkPanel').classList.toggle('ot', lkMode === 'ot');
   $('lkSteps').innerHTML = LK_STEPS[lkMode].map(t => `<li>${esc(t)}</li>`).join('');
-  const url = lkMode === 'ot' ? GeoLink.otUrl(pair) : phoneUrl();
+  const url = phoneUrl(lkMode === 'ot'); // iPhone OwnTracks refuses config links, so the QR opens a helper page with copy buttons
   if (lkMode === 'ot') $('lkUrl').innerHTML = 'ხელით (OwnTracks → ⓘ → Settings):<br>' + [['Mode', 'MQTT'], ['Host', 'broker.emqx.io'], ['Port', '8883'], ['Websockets', 'OFF'], ['TLS', 'ON'], ['Authentication', 'OFF'], ['UserID', 'gn' + pair.id], ['DeviceID', 'phone'], ['TrackerID', 'GN'], ['Secret encryption key', pair.otk || pair.key]].map(([k, v]) => `${k}: <code>${esc(v)}</code>`).join(' · ');
   else $('lkUrl').textContent = url;
   try { await loadQr(); const q = qrcode(0, 'M'); q.addData(url); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
