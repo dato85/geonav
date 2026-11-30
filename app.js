@@ -95,7 +95,7 @@ $('fs').onclick = () => {
   else if (document.exitFullscreen) document.exitFullscreen();
 };
 const FC = (features = []) => ({ type: 'FeatureCollection', features });
-const SD = { route: FC(), alts: FC(), altlbl: FC(), chg: FC(), cams: FC() }; // our data, re-added after each style change
+const SD = { route: FC(), conn: FC(), alts: FC(), altlbl: FC(), chg: FC(), cams: FC() }; // our data, re-added after each style change
 function setSrc(id, fc) { SD[id] = fc; const s = map.getSource(id); if (s) s.setData(fc); }
 
 // Map styles: night = OpenFreeMap "dark", day = "liberty"; patched for Georgian names, crisp buildings, 3D buildings.
@@ -192,12 +192,16 @@ function addOurLayers() {
   if (!map.getLayer('bld-3d')) return; // placeholder style
   for (const id in SD) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: SD[id], lineMetrics: id === 'route' });
   if (!map.getSource('dim')) map.addSource('dim', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]]] } } });
-  const before = 'bld-3d';
-  map.addLayer({ id: 'dim', type: 'fill', source: 'dim', paint: { 'fill-color': '#000', 'fill-opacity': 0 } }, before);
+  // route sits above 3D buildings (so a tall building never hides the road ahead) but under the labels
+  const lays = map.getStyle().layers, bi = lays.findIndex(l => l.id === 'bld-3d');
+  const before = (lays.slice(bi + 1).find(l => l.type === 'symbol') || {}).id;
+  map.addLayer({ id: 'dim', type: 'fill', source: 'dim', paint: { 'fill-color': '#000', 'fill-opacity': 0 } }, 'bld-3d');
   map.addLayer({ id: 'alt-line', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': '#8a939e', 'line-opacity': 0.85, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 16, 9, 19, 16] } }, before);
   map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-gradient': casingGrad(shownFrac), 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 7, 16, 13, 19, 24] } }, before);
+  map.addLayer({ id: 'conn', type: 'line', source: 'conn', layout: { 'line-cap': 'round' },
+    paint: { 'line-color': '#2f7bff', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3, 18, 6], 'line-dasharray': [0.6, 1.6] } }, before);
   map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-gradient': routeGrad(shownFrac), 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4.5, 16, 8.5, 19, 16] } }, before);
   map.addLayer({ id: 'alt-lbl', type: 'symbol', source: 'altlbl',
@@ -558,6 +562,11 @@ function selectRoute(idx, fit) {
   route = routes[idx]; stepIdx = 0; voice.played.clear(); doneFrac = 0; setDone(0); anim.fFrom = anim.fTo = 0;
   drawAlts();
   setSrc('route', FC([{ type: 'Feature', properties: {}, geometry: route.geometry }]));
+  // The car route ends on the nearest drivable road; a dotted line shows the last bit to your pin (yard, private lane…)
+  const end = route.geometry.coordinates[route.geometry.coordinates.length - 1];
+  const gap = dest ? dist({ lat: end[1], lng: end[0] }, dest) : 0;
+  setSrc('conn', gap > 12 ? FC([{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [end, [dest.lng, dest.lat]] } }]) : FC());
+  if (gap > 60 && !navigating) toast(`მანქანის გზა ნიშნულამდე ${Math.round(gap)} მ-ით ადრე მთავრდება (წერტილოვანი ხაზი). თუ არასწორია, ნიშნული გადაათრიე`, 6000);
   if (fit) fitRoute();
   $('rDist').textContent = fmtDist(route.distance);
   $('rTime').textContent = fmtTime(route.duration);
@@ -567,7 +576,8 @@ function selectRoute(idx, fit) {
 }
 function routeBounds(r = route) {
   let w = 180, s = 90, e = -180, n = -90;
-  for (const [x, y] of r.geometry.coordinates) { if (x < w) w = x; if (x > e) e = x; if (y < s) s = y; if (y > n) n = y; }
+  const pts = dest && r === route ? [...r.geometry.coordinates, [dest.lng, dest.lat]] : r.geometry.coordinates;
+  for (const [x, y] of pts) { if (x < w) w = x; if (x > e) e = x; if (y < s) s = y; if (y > n) n = y; }
   return { w, s, e, n };
 }
 function fitRoute() {
@@ -579,7 +589,7 @@ function fitRoute() {
 function clearAll() {
   stopNav();
   route = dest = null; routes = [];
-  setSrc('route', FC()); setSrc('alts', FC()); setSrc('altlbl', FC());
+  setSrc('route', FC()); setSrc('conn', FC()); setSrc('alts', FC()); setSrc('altlbl', FC());
   destMarker && destMarker.remove(); destMarker = null;
   $('dstBox').hidden = true; $('q').value = ''; document.body.classList.remove('route');
 }
