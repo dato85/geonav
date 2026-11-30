@@ -333,9 +333,11 @@ let lastSpeedWarn = 0, offLine = false, lastSeg = 0, followedOnce = false, me = 
 function onPos(p, sim) {
   if (demo && !sim) return; // ignore real GPS while the demo drive runs
   prev = me;
-  me = { lat: p.coords.latitude, lng: p.coords.longitude, speed: p.coords.speed, acc: p.coords.accuracy || 0, off: null, t: Date.now() };
-  if ((me.speed == null || isNaN(me.speed)) && prev) { // some browsers give no speed: work it out from the last two fixes
-    const dt = (me.t - prev.t) / 1000; me.speed = dt > 0.4 && dt < 10 ? dist(prev, me) / dt : prev.speed;
+  me = { lat: p.coords.latitude, lng: p.coords.longitude, speed: p.coords.speed, acc: p.coords.accuracy || 0, off: null, t: Date.now(), src: p.src || 'car' };
+  if (prev && prev.src !== me.src) prev = { ...me, t: me.t - 1000 }; // switched phone ↔ car GPS: the two disagree by metres, that is not movement
+  if (me.speed == null || isNaN(me.speed)) { // some browsers give no speed: work it out from the last two fixes
+    const dt = prev ? (me.t - prev.t) / 1000 : 0, d = prev ? dist(prev, me) : 0;
+    me.speed = dt > 0.4 && dt < 10 && d > Math.max(me.acc, prev.acc || 0, 5) * 0.5 ? d / dt : 0;
   }
   batTrack(prev, me);
   // course over ground: GPS heading when moving, else from the last fixes; standing still keeps the old heading
@@ -1244,7 +1246,7 @@ async function phoneStart() {
     if (typeof o.la !== 'number' || typeof o.ln !== 'number') return;
     phoneAt = Date.now(); phoneSrc = src;
     if (!phoneOn) { phoneOn = true; $('phoneDot').hidden = false; toast('📱 ტელეფონის GPS ჩაირთო'); }
-    onPos({ coords: { latitude: o.la, longitude: o.ln, accuracy: o.ac, speed: o.sp, heading: o.hd } });
+    onPos({ src: 'phone', coords: { latitude: o.la, longitude: o.ln, accuracy: o.ac, speed: o.sp, heading: o.hd } });
     linkStatus();
   };
   phoneRx = await GeoLink.receiver(pair, fix('web'), linkStatus);
