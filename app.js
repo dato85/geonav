@@ -616,7 +616,7 @@ function selectRoute(idx, fit) {
   $('rDist').textContent = fmtDist(route.distance);
   $('rTime').textContent = fmtTime(route.duration);
   $('rEta').textContent = fmtClock(route.duration);
-  batWarned = false; batPreview();
+  batWarned = false; batPreview(); wxRouteSoon();
   countChargersOnRoute();
   if (navigating) updateNav();
 }
@@ -638,6 +638,7 @@ function clearAll() {
   setSrc('route', FC()); setSrc('conn', FC()); setSrc('alts', FC()); setSrc('altlbl', FC());
   destMarker && destMarker.remove(); destMarker = null;
   $('dstBox').hidden = true; $('q').value = ''; document.body.classList.remove('route');
+  wxRoute = null; wxRouteKey = ''; wxBadge();
 }
 $('clearRoute').onclick = clearAll;
 $('startNav').onclick = () => {
@@ -1102,6 +1103,130 @@ $('batOk').onclick = () => {
   bat = { pct: batTmp, used: 0, t: Date.now() }; store.set('bat', bat); batWarned = false;
   closeBat(); batPreview(); if (navigating) updateNav();
 };
+
+/* ---------- Weather (Open-Meteo, free, no key): small badge, full panel, weather along the route ---------- */
+const WX_KA = { 0: 'მოწმენდილი', 1: 'ძირითადად მზიანი', 2: 'ნაწილობრივ ღრუბლიანი', 3: 'ღრუბლიანი', 45: 'ნისლი', 48: 'ნისლი, თრთვილი',
+  51: 'მსუბუქი ჟინჟღლი', 53: 'ჟინჟღლი', 55: 'ძლიერი ჟინჟღლი', 56: 'მოყინული ჟინჟღლი', 57: 'მოყინული ჟინჟღლი',
+  61: 'მცირე წვიმა', 63: 'წვიმა', 65: 'ძლიერი წვიმა', 66: 'მოყინული წვიმა', 67: 'ძლიერი მოყინული წვიმა',
+  71: 'მცირე თოვლი', 73: 'თოვლი', 75: 'ძლიერი თოვლი', 77: 'თოვლის მარცვლები', 80: 'მცირე თავსხმა', 81: 'თავსხმა', 82: 'ძლიერი თავსხმა',
+  85: 'თოვლჭყაპი', 86: 'ძლიერი თოვლჭყაპი', 95: 'ჭექა-ქუხილი', 96: 'ჭექა-ქუხილი, სეტყვა', 99: 'ჭექა-ქუხილი, ძლიერი სეტყვა' };
+const wxKind = c => c <= 1 ? 'clear' : c === 2 ? 'part' : c === 3 ? 'cloud' : c <= 48 ? 'fog' : [56, 57, 66, 67].includes(c) ? 'frz' : c <= 67 || (c >= 80 && c <= 82) ? 'rain' : c <= 86 ? 'snow' : 'storm';
+function wxIcon(c, day = 1) {
+  const k = wxKind(c);
+  const sun = (x, y, r) => `<g stroke="#ffcf4a" stroke-width="2.6" stroke-linecap="round">${[0, 45, 90, 135, 180, 225, 270, 315].map(a => { const t = a * Math.PI / 180; return `<path d="M${x + Math.cos(t) * (r + 3.5)} ${y + Math.sin(t) * (r + 3.5)}L${x + Math.cos(t) * (r + 7)} ${y + Math.sin(t) * (r + 7)}"/>`; }).join('')}</g><circle cx="${x}" cy="${y}" r="${r}" fill="#ffcf4a"/>`;
+  const moon = (x, y, r) => `<path d="M${x + r * .35} ${y - r}A${r} ${r} 0 1 0 ${x + r} ${y + r * .45}A${r * .85} ${r * .85} 0 0 1 ${x + r * .35} ${y - r}z" fill="#dfe5ee"/>`;
+  const orb = (x, y, r) => day ? sun(x, y, r) : moon(x, y, r);
+  const cloud = (dy, col) => `<path transform="translate(0 ${dy})" d="M13 35h22a7.5 7.5 0 0 0 .6-15A10.5 10.5 0 0 0 15.8 18.3 8.4 8.4 0 0 0 13 35z" fill="${col}"/>`;
+  const drops = n => [14, 22, 30, 38].slice(0, n).map((x, i) => `<path d="M${x} ${33 + (i % 2) * 3}l-2.5 6" stroke="#5fb2ff" stroke-width="3" stroke-linecap="round"/>`).join('');
+  const flakes = [15, 24, 33].map((x, i) => `<circle cx="${x}" cy="${37 + (i % 2) * 4}" r="2.6" fill="#fff"/>`).join('');
+  let g;
+  if (k === 'clear') g = c === 0 ? orb(24, 24, 9) : orb(24, 24, 8) + cloud(10, '#ffffffcc').replace('d="M13', 'transform="translate(10 12) scale(.6)" d="M13');
+  else if (k === 'part') g = orb(17, 17, 6.5) + cloud(4, '#e8edf3');
+  else if (k === 'cloud') g = cloud(-1, '#cfd6df') ;
+  else if (k === 'fog') g = cloud(-6, '#b7c0cb') + `<g stroke="#b7c0cb" stroke-width="3" stroke-linecap="round"><path d="M10 35h28M14 41h22"/></g>`;
+  else if (k === 'rain') g = cloud(-7, '#c3cbd5') + drops(c === 61 || c === 80 || c < 60 ? 2 : c === 65 || c === 82 ? 4 : 3);
+  else if (k === 'frz') g = cloud(-7, '#c3cbd5') + drops(2) + `<circle cx="34" cy="39" r="2.6" fill="#fff"/>`;
+  else if (k === 'snow') g = cloud(-7, '#dfe5ee') + flakes;
+  else g = cloud(-7, '#8d97a3') + `<path d="M25 28l-6 9h5l-3 8 8-11h-5l3-6z" fill="#ffcf4a"/>` + drops(1);
+  return `<svg viewBox="0 0 48 48">${g}</svg>`;
+}
+const OM = 'https://api.open-meteo.com/v1/forecast';
+let wx = null, wxAt = 0, wxP = null, wxRoute = null, wxRouteKey = '', wxRouteT = 0, wxBusy = false;
+async function wxLoad(force) {
+  const p = me || (map && map.getCenter && map.getCenter());
+  if (!p || wxBusy) return;
+  if (!force && wx && Date.now() - wxAt < 15 * 60e3 && wxP && dist(p, wxP) < 15000) return;
+  wxBusy = true;
+  try {
+    const u = `${OM}?latitude=${p.lat.toFixed(3)}&longitude=${p.lng.toFixed(3)}&timezone=auto&timeformat=unixtime&forecast_days=7` +
+      '&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,wind_gusts_10m,relative_humidity_2m,precipitation' +
+      '&hourly=temperature_2m,weather_code,precipitation_probability,is_day' +
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset';
+    const r = await fetch(u); if (!r.ok) throw 0;
+    wx = await r.json(); wxAt = Date.now(); wxP = { lat: p.lat, lng: p.lng };
+    wxBadge(); if (!$('wxPanel').hidden) wxRender();
+  } catch {} finally { wxBusy = false; }
+}
+function wxBadge() {
+  if (!wx || !wx.current) return;
+  const c = wx.current;
+  $('wxI').innerHTML = wxIcon(c.weather_code, c.is_day);
+  $('wxT').textContent = Math.round(c.temperature_2m) + '°';
+  $('wxW').hidden = !(wxRoute && wxRoute.warn.length);
+  $('wx').hidden = false;
+}
+const hhmm = t => new Date(t * 1000).toLocaleTimeString('ka-GE', { hour: '2-digit', minute: '2-digit', hour12: false });
+const DAYS = ['კვი', 'ორშ', 'სამ', 'ოთხ', 'ხუთ', 'პარ', 'შაბ'];
+function wxRender() {
+  const b = $('wxBody');
+  if (!wx) { b.innerHTML = '<p class="hint">იტვირთება…</p>'; return; }
+  const c = wx.current, h = wx.hourly, d = wx.daily, now = Date.now() / 1000;
+  let html = '';
+  if (wxRoute) {
+    const a = wxRoute.dest;
+    html += `<div class="wxsec">დანიშნულებაზე, ჩასვლისას</div><div class="wxdest">${wxIcon(a.code, a.day)}<div><b>${Math.round(a.temp)}°</b> · ${esc(WX_KA[a.code] || '')}<small>ჩასვლა ${hhmm(a.t)}${a.prob != null ? ` · ნალექი ${a.prob}%` : ''}</small></div></div>`;
+    html += wxRoute.warn.length ? `<div class="wxwarn">${wxRoute.warn.map(w => `<div><b>⚠ ${esc(w.what)}</b> · ${esc(w.where)}</div>`).join('')}</div>`
+      : `<div class="wxwarn" style="background:#2fbf7122;border-color:#2fbf7166">✓ გზაზე საშიში ამინდი არ არის მოსალოდნელი</div>`;
+  }
+  const sr = d.sunrise[0], ss = d.sunset[0];
+  html += `<div class="wxsec">ახლა, შენთან</div><div class="wxnow">${wxIcon(c.weather_code, c.is_day)}<div><div class="t">${Math.round(c.temperature_2m)}°</div>
+    <div class="d">${esc(WX_KA[c.weather_code] || '')}</div>
+    <div class="m">იგრძნობა ${Math.round(c.apparent_temperature)}° · ქარი ${Math.round(c.wind_speed_10m)} კმ/სთ${c.wind_gusts_10m > c.wind_speed_10m + 10 ? ` (ქარბორბალა ${Math.round(c.wind_gusts_10m)})` : ''} · ტენიანობა ${c.relative_humidity_2m}%</div>
+    <div class="m">მზის ამოსვლა ${hhmm(sr)} · ჩასვლა ${hhmm(ss)}</div></div></div>`;
+  let i0 = h.time.findIndex(t => t > now - 3600); if (i0 < 0) i0 = 0;
+  html += '<div class="wxsec">მომდევნო 12 საათი</div><div class="wxhrs">' + h.time.slice(i0, i0 + 12).map((t, k) => { const i = i0 + k, pr = h.precipitation_probability[i];
+    return `<div>${k ? hhmm(t).slice(0, 2) : 'ახლა'}${wxIcon(h.weather_code[i], h.is_day[i])}<b>${Math.round(h.temperature_2m[i])}°</b><span class="p">${pr >= 10 ? pr + '%' : ''}</span></div>`; }).join('') + '</div>';
+  const lo = Math.min(...d.temperature_2m_min), hi = Math.max(...d.temperature_2m_max), sp = Math.max(1, hi - lo);
+  html += '<div class="wxsec">7 დღე</div><div class="wxdays">' + d.time.map((t, i) => { const pr = d.precipitation_probability_max[i];
+    return `<div><span>${i === 0 ? 'დღეს' : i === 1 ? 'ხვალ' : DAYS[new Date(t * 1000).getDay()]}</span>${wxIcon(d.weather_code[i])}<span class="lo">${Math.round(d.temperature_2m_min[i])}°</span>
+      <span class="wxbar"><i style="left:${(d.temperature_2m_min[i] - lo) / sp * 100}%;right:${(hi - d.temperature_2m_max[i]) / sp * 100}%"></i></span><b>${Math.round(d.temperature_2m_max[i])}°</b><span class="p">${pr >= 10 ? '💧' + pr + '%' : ''}</span></div>`; }).join('') + '</div>';
+  html += `<div class="wxsrc">Open-Meteo · განახლდა ${hhmm(wxAt / 1000)}</div>`;
+  b.innerHTML = html;
+}
+function openWx() { closeSettings(); closeChgList(); closeBat(); $('wxPanel').hidden = $('setBg').hidden = false; wxRender(); wxLoad(); }
+function closeWx() { $('wxPanel').hidden = true; if ($('chgPanel').hidden && $('batPanel').hidden) $('setBg').hidden = true; }
+$('wx').onclick = openWx; $('closeWx').onclick = closeWx;
+// Weather along the route: sample points, look at each one at the time you'll be there
+let wxRtT = 0;
+function wxRouteSoon() { clearTimeout(wxRtT); wxRtT = setTimeout(wxRouteLoad, 800); }
+async function wxRouteLoad() {
+  if (!route || !dest) return;
+  const dk = `${dest.lat.toFixed(3)},${dest.lng.toFixed(3)}`, key = dk + ',' + Math.round(route.distance / 2000);
+  if (key === wxRouteKey && Date.now() - wxRouteT < 20 * 60e3) return;
+  const co = route.geometry.coordinates, n = Math.min(10, Math.max(2, Math.ceil(route.distance / 12000) + 1));
+  const cum = [0]; for (let i = 1; i < co.length; i++) cum.push(cum[i - 1] + dist({ lat: co[i - 1][1], lng: co[i - 1][0] }, { lat: co[i][1], lng: co[i][0] }));
+  const tot = cum[cum.length - 1] || 1, pts = [];
+  for (let k = 0; k < n; k++) { const want = tot * k / (n - 1); let i = cum.findIndex(x => x >= want); if (i < 0) i = co.length - 1; pts.push({ lng: co[i][0], lat: co[i][1], km: want / 1000, s: route.duration * want / tot }); }
+  try {
+    const u = `${OM}?latitude=${pts.map(p => p.lat.toFixed(3)).join(',')}&longitude=${pts.map(p => p.lng.toFixed(3)).join(',')}&timezone=auto&timeformat=unixtime&forecast_days=3&hourly=temperature_2m,weather_code,precipitation_probability,is_day`;
+    const r = await fetch(u); if (!r.ok) return;
+    let j = await r.json(); if (!Array.isArray(j)) j = [j];
+    const t0 = Date.now() / 1000, at = [];
+    pts.forEach((p, k) => { const h = j[k] && j[k].hourly; if (!h) return; const t = t0 + p.s;
+      let i = 0, bd = Infinity; h.time.forEach((x, q) => { const dd = Math.abs(x + 1800 - t); if (dd < bd) { bd = dd; i = q; } });
+      at.push({ ...p, t, elev: j[k].elevation, temp: h.temperature_2m[i], code: h.weather_code[i], prob: h.precipitation_probability[i], day: h.is_day[i] }); });
+    if (!at.length) return;
+    const warn = [], seen = new Set();
+    const where = p => (p.km < 1 ? 'დასაწყისში' : `~${Math.round(p.km)} კმ-ზე`) + (p.elev > 900 ? `, ${Math.round(p.elev)} მ სიმაღლეზე` : '') + ` · ${hhmm(p.t)} · ${Math.round(p.temp)}°`;
+    for (const p of at) {
+      const k = wxKind(p.code), list = [];
+      if (k === 'snow') list.push('თოვლი');
+      if (k === 'frz') list.push('მოყინული წვიმა');
+      if (k === 'storm') list.push(WX_KA[p.code]);
+      if (p.temp <= 1 && k !== 'snow') list.push('შესაძლოა გზა მოყინული იყოს');
+      if (k === 'fog') list.push('ნისლი, ცუდი ხილვადობა');
+      if (k === 'rain' && (p.prob ?? 100) >= 40) list.push(p.code === 65 || p.code === 82 ? 'ძლიერი წვიმა' : 'წვიმა');
+      for (const w of list) if (!seen.has(w)) { seen.add(w); warn.push({ what: w, where: where(p) }); }
+    }
+    const nw = !wxRoute || wxRoute.dk !== dk;
+    wxRoute = { key, dk, warn, dest: at[at.length - 1] }; wxRouteKey = key; wxRouteT = Date.now();
+    wxBadge(); if (!$('wxPanel').hidden) wxRender();
+    const serious = warn.filter(w => !/^წვიმა$/.test(w.what));
+    if (nw && serious.length) toastAction('გზაზე: ' + serious.map(w => w.what).join(', '), 'ამინდი', openWx);
+  } catch {}
+}
+setTimeout(() => wxLoad(), 2500);
+setInterval(() => wxLoad(), 60e3);
 $('toggleChargers').onclick = () => { chargersOn = !chargersOn; store.set('chargersOn', chargersOn); drawChargers(); };
 async function countChargersOnRoute() {
   if (!route) return;
@@ -1269,7 +1394,7 @@ applyTheme(); setInterval(applyTheme, 5 * 60 * 1000);
 function openSettings() { $('settings').hidden = $('setBg').hidden = false; $('ocmKey').value = store.get('ocmKey', '') || ''; }
 function closeSettings() { $('settings').hidden = $('setBg').hidden = true; }
 $('gear').onclick = openSettings;
-$('closeSet').onclick = closeSettings; $('setBg').onclick = () => { closeSettings(); closeChgList(); closeBat(); };
+$('closeSet').onclick = closeSettings; $('setBg').onclick = () => { closeSettings(); closeChgList(); closeBat(); closeWx(); };
 $('ocmKey').onchange = () => {
   const k = $('ocmKey').value.trim(); store.set('ocmKey', k || null);
   localStorage.removeItem('ocm_chargers'); chargers = null; drawChargers();

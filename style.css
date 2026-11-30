@@ -230,3 +230,27 @@ body.day #man .main{background:#56606f}body.day #man .then{background:#4a5361}bo
 #batPanel input{width:100%;height:40px}
 #batPanel .seg button{font-size:14px}
 #batPanel .hint{margin:0;font-size:13px;color:var(--m)}
+
+/* Weather */
+#wx{position:absolute;top:16px;right:92px;z-index:1000;display:flex;align-items:center;gap:6px;height:52px;padding:0 14px 0 8px;border:0;border-radius:26px;color:var(--t);font:inherit;cursor:pointer}
+#wx #wxI svg{width:38px;height:38px;display:block}#wx b{font-size:21px;font-weight:800}
+#wx i{font-style:normal;background:#ffb547;color:#111;font-weight:900;font-size:14px;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;margin-left:2px}
+@media (max-width:640px){#wx{right:80px;top:10px}}
+#wxPanel{position:absolute;right:16px;top:16px;bottom:16px;width:min(520px,calc(100% - 32px));z-index:1600;overflow:auto;padding:18px;display:flex;flex-direction:column;gap:14px}
+.wxnow{display:flex;align-items:center;gap:16px}.wxnow svg{width:84px;height:84px;flex:none}
+.wxnow .t{font-size:54px;font-weight:800;line-height:1}.wxnow .d{font-size:18px;margin-top:4px}.wxnow .m{font-size:14px;color:var(--m);margin-top:4px}
+#wxPanel>*{flex:none}#wxBody{display:flex;flex-direction:column;gap:10px}
+.wxsec{font-size:13px;color:var(--m);margin:6px 2px 0}
+.wxhrs{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
+.wxhrs div{flex:none;width:58px;background:var(--s2);border-radius:12px;padding:8px 0;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:13px;color:var(--m)}
+.wxhrs svg{width:34px;height:34px}.wxhrs b{color:var(--t);font-size:17px}.wxhrs .p{color:#5fb2ff;font-size:12px;min-height:15px}
+.wxdays{display:flex;flex-direction:column;gap:2px}
+.wxdays div{display:grid;grid-template-columns:52px 36px 44px 1fr 40px 46px;align-items:center;gap:8px;padding:6px 8px;border-radius:10px;font-size:16px}
+.wxdays div:nth-child(odd){background:var(--s2)}.wxdays svg{width:32px;height:32px}
+.wxdays .p{color:#5fb2ff;font-size:13px;text-align:right}.wxdays .lo{color:var(--m);text-align:right}
+.wxbar{height:6px;border-radius:3px;background:var(--s3);position:relative}.wxbar i{position:absolute;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,#5fb2ff,#ffcf4a)}
+.wxdest{display:flex;align-items:center;gap:12px;background:var(--s2);border-radius:14px;padding:10px 14px;font-size:16px}.wxdest svg{width:48px;height:48px;flex:none}
+.wxdest b{font-size:22px}.wxdest small{display:block;color:var(--m);font-size:13px}
+.wxwarn{background:#ffb54722;border:1px solid #ffb54766;border-radius:14px;padding:10px 14px;font-size:15px;line-height:1.45}
+.wxwarn b{color:#ffb547}
+.wxsrc{font-size:11px;color:var(--m);text-align:right}

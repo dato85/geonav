@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="style.css?v=51">
+<link rel="stylesheet" href="style.css?v=52">
 </head>
 <body>
 <div id="map"></div>
@@ -45,6 +45,11 @@
 <div id="camw" hidden></div>
 
 <!-- Side buttons -->
+<button id="wx" class="card" hidden><span id="wxI"></span><b id="wxT">–</b><i id="wxW" hidden>!</i></button>
+<div id="wxPanel" class="card" hidden>
+  <div class="shead"><b>ამინდი</b><button class="btn sq" id="closeWx"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div id="wxBody"></div>
+</div>
 <div id="side">
   <button class="btn rnd" id="locate" title="ჩემი მდებარეობა"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg></button>
   <button class="btn rnd" id="compass" title="რუკის მიმართულება"><svg viewBox="0 0 24 24"><path d="M12 2l5 10h-10z" fill="#ff4d55"/><path d="M12 22l-5-10h10z" fill="currentColor"/></svg></button>
@@ -127,6 +132,6 @@
 <div id="toast" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js" crossorigin=""></script>
-<script src="app.js?v=51"></script>
+<script src="app.js?v=52"></script>
 </body>
 </html>
