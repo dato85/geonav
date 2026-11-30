@@ -1240,7 +1240,7 @@ setInterval(() => wxLoad(), 60e3);
 
 /* ---------- Phone GPS: the phone sends its (better) GPS to this screen, encrypted; car GPS is the fallback ---------- */
 let otInfo = '', otInfoT = 0;
-let pair = store.get('pair', null), phoneRx = null, otRx = null, phoneAt = 0, phoneOn = false, phoneSrc = 'web', lkMode = store.get('lkMode', 'web');
+let pair = store.get('pair', null), phoneRx = null, otRx = null, phoneAt = 0, phoneOn = false, phoneSrc = 'web', lkMode = store.get('lkMode2', 'ot');
 const phoneUrl = ot => location.origin + location.pathname.replace(/[^/]*$/, '') + 'phone.html#' + pair.id + '.' + pair.key + (pair.otk ? '.' + pair.otk : '') + (ot ? '.ot' : '');
 async function phoneStart() {
   if (!pair || phoneRx || !window.GeoLink || !(window.crypto && crypto.subtle)) return;
@@ -1275,7 +1275,7 @@ const LK_STEPS = {
   ot: ['დააყენე უფასო აპი OwnTracks (App Store / Google Play)', 'ტელეფონის კამერით დაასკანერე ეს კოდი: გაიხსნება გვერდი, საიდანაც ყველა მნიშვნელობას დააკოპირებ და OwnTracks-ში ჩასვამ', 'მდებარეობის ნება მიეცი „ყოველთვის“ (Always). OwnTracks-ში რეჟიმი: Move', 'მერე ტელეფონი ჯიბეშიც შეიძლება იყოს, ეკრანი ჩამქრალიც']
 };
 async function drawQr() {
-  document.querySelectorAll('#lkMode button').forEach(b => b.classList.toggle('on', b.dataset.m === lkMode)); $('linkPanel').classList.toggle('ot', lkMode === 'ot');
+  $('lkAlt').textContent = lkMode === 'ot' ? 'OwnTracks-ის გარეშე? ბრაუზერის ვარიანტი (ტელეფონზე გვერდი გახსნილი უნდა დარჩეს) →' : '← უკან OwnTracks-ზე (რეკომენდებული)'; $('linkPanel').classList.toggle('ot', lkMode === 'ot');
   $('lkSteps').innerHTML = LK_STEPS[lkMode].map(t => `<li>${esc(t)}</li>`).join('');
   const url = phoneUrl(lkMode === 'ot'); // iPhone OwnTracks refuses config links, so the QR opens a helper page with copy buttons
   if (lkMode === 'ot') $('lkUrl').innerHTML = 'ხელით (OwnTracks → ⓘ → Settings):<br>' + [['Mode', 'MQTT'], ['Host', 'broker.emqx.io'], ['Port', '8883'], ['Websockets', 'OFF'], ['TLS', 'ON'], ['Authentication', 'OFF'], ['UserID', 'gn' + pair.id], ['DeviceID', 'phone'], ['TrackerID', 'GN'], ['Secret encryption key', pair.otk || pair.key]].map(([k, v]) => `${k}: <code>${esc(v)}</code>`).join(' · ');
@@ -1290,7 +1290,7 @@ function openLink() {
   $('linkPanel').hidden = $('setBg').hidden = false; linkStatus();
 }
 function closeLink() { $('linkPanel').hidden = true; $('setBg').hidden = true; }
-document.querySelectorAll('#lkMode button').forEach(b => b.onclick = () => { lkMode = b.dataset.m; store.set('lkMode', lkMode); drawQr(); });
+$('lkAlt').onclick = () => { lkMode = lkMode === 'ot' ? 'web' : 'ot'; store.set('lkMode2', lkMode); drawQr(); };
 $('linkBtn').onclick = openLink; $('closeLink').onclick = closeLink;
 $('lkNew').onclick = () => { phoneStop(); pair = GeoLink.newPair(); store.set('pair', pair); phoneStart(); drawQr(); linkStatus(); };
 $('lkOff').onclick = () => { phoneStop(); pair = null; localStorage.removeItem('pair'); closeLink(); toast('ტელეფონის GPS გამორთულია'); };
