@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Georgian:wght@400;600;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="style.css?v=50">
+<link rel="stylesheet" href="style.css?v=51">
 </head>
 <body>
 <div id="map"></div>
@@ -24,7 +24,7 @@
   <div id="dstBox" hidden>
     <div id="dstName" class="dst"></div>
     <div id="dstAddr" class="adr"></div>
-    <div class="nums"><div><b id="rDist">–</b><span>მანძილი</span></div><div><b id="rTime">–</b><span>დრო</span></div><div><b id="rEta">–</b><span>ჩასვლა</span></div></div>
+    <div class="nums"><div><b id="rDist">–</b><span>მანძილი</span></div><div><b id="rTime">–</b><span>დრო</span></div><div><b id="rEta">–</b><span>ჩასვლა</span></div><div id="rBatW" class="batcell"><b id="rBat">–</b><span>ბატარეა ჩასვლისას</span></div></div>
     <div id="alts" class="alts" hidden></div>
     <div id="chgOnRoute" class="chip" hidden></div>
     <div class="saveas"><span>☆ შენახვა:</span><button class="btn small" id="saveHome">სახლად</button><button class="btn small" id="saveWork">სამსახურად</button></div>
@@ -57,6 +57,14 @@
 </div>
 <!-- Settings -->
 <div id="setBg" hidden></div>
+<div id="batPanel" class="card" hidden>
+  <div class="shead"><b>🔋 ბატარეა ახლა</b><button class="btn sq" id="closeBat"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="batbig"><button class="btn sq" id="batMinus">−</button><b id="batV">80%</b><button class="btn sq" id="batPlus">+</button></div>
+  <input id="batR" type="range" min="1" max="100" step="1">
+  <div class="seg" id="batCar"><button data-c="sr">Model 3 სტანდარტი</button><button data-c="lr">Long Range</button><button data-c="pf">Performance</button></div>
+  <p class="hint">ჩაწერე რამდენი % გიჩვენებს მანქანა. აპი მგზავრობისას თვითონ აკლებს და გაჩვენებს, რამდენი დაგრჩება ჩასვლისას.</p>
+  <button class="btn go" id="batOk">შენახვა</button>
+</div>
 <div id="chgPanel" class="card" hidden>
   <div class="shead"><b>⚡ ახლო დამტენები</b><button class="btn sq" id="closeChg"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="seg" id="chgR"><button data-r="5">5 კმ</button><button data-r="10">10 კმ</button><button data-r="25">25 კმ</button><button data-r="50">50 კმ</button></div>
@@ -108,6 +116,7 @@
 <div id="eta" class="card" hidden>
   <div class="arr"><span id="eArr">–</span><small>ჩასვლა</small></div>
   <div class="rest"><b id="eMin">–</b> · <b id="eKm">–</b></div>
+  <button id="bat" class="bat" title="ბატარეა"><b id="batA">–</b><small>ჩასვლისას</small></button>
   <div class="bt">
     <button class="btn sq" id="mute" title="ხმა"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg></button>
     <button class="btn sq" id="overview" title="მიმოხილვა"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg></button>
@@ -118,6 +127,6 @@
 <div id="toast" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js" crossorigin=""></script>
-<script src="app.js?v=50"></script>
+<script src="app.js?v=51"></script>
 </body>
 </html>

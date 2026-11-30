@@ -331,6 +331,7 @@ function onPos(p, sim) {
   if ((me.speed == null || isNaN(me.speed)) && prev) { // some browsers give no speed: work it out from the last two fixes
     const dt = (me.t - prev.t) / 1000; me.speed = dt > 0.4 && dt < 10 ? dist(prev, me) / dt : prev.speed;
   }
+  batTrack(prev, me);
   // course over ground: GPS heading when moving, else from the last fixes; standing still keeps the old heading
   let course = null;
   if (p.coords.heading != null && !isNaN(p.coords.heading) && (me.speed || 0) > 2.5) course = p.coords.heading;
@@ -615,6 +616,7 @@ function selectRoute(idx, fit) {
   $('rDist').textContent = fmtDist(route.distance);
   $('rTime').textContent = fmtTime(route.duration);
   $('rEta').textContent = fmtClock(route.duration);
+  batWarned = false; batPreview();
   countChargersOnRoute();
   if (navigating) updateNav();
 }
@@ -647,6 +649,7 @@ $('startNav').onclick = () => {
   store.set('activeNav', { dest, name: $('dstName').textContent, addr: $('dstAddr').textContent, t: Date.now() });
   if (me) glideTo(me.lat, me.lng, heading, null);
   updateNav();
+  if (batNow() == null) toastAction('რამდენი % გაქვს ბატარეა?', 'მითითება', openBat);
 };
 let lastLayerRedraw = 0;
 // While driving: look again for the fastest way + alternatives every 3 minutes (grey lines, tap one to switch)
@@ -827,6 +830,7 @@ function updateNav() {
   $('eArr').textContent = fmtClock(dur);
   $('eMin').textContent = fmtTime(dur);
   $('eKm').textContent = fmtDist(rem);
+  batLive(energyKWh(steps, Math.min(stepIdx, steps.length - 1), Math.min(1, d / Math.max(next.distance, 1))));
   if (next.maneuver.type === 'arrive' && d < 30) { toast('მიხვედით!', 5000); clearAll(); }
 }
 
@@ -1030,6 +1034,74 @@ function closeChgList() { $('chgPanel').hidden = $('setBg').hidden = true; }
 $('chgBtn').onclick = openChgList;
 $('closeChg').onclick = closeChgList;
 document.querySelectorAll('#chgR button').forEach(b => b.onclick = () => { chgR = +b.dataset.r; store.set('chgR', chgR); openChgList(); });
+
+/* ---------- Battery at arrival: you type the % once, the app subtracts what the drive uses ---------- */
+const CARS = { sr: { cap: 55, k: 1.0 }, lr: { cap: 72, k: 1.03 }, pf: { cap: 72, k: 1.08 } }; // usable kWh, consumption factor
+let bat = store.get('bat', null), batCar = store.get('batCar', 'sr'), batWarned = false;
+function whPerKm(kmh) { // rough Model 3 consumption: rolling + air drag + heating/AC spread over the distance
+  const v = Math.max(kmh || 0, 10), m = new Date().getMonth(), cold = m >= 10 || m <= 2;
+  return (105 + 0.0065 * v * v + (cold ? 1500 : 500) / v) * CARS[batCar].k;
+}
+function batNow() {
+  if (!bat || Date.now() - bat.t > 12 * 3600e3) return null; // older than 12 h: the car may have been charged
+  return bat.pct - bat.used / CARS[batCar].cap * 100;
+}
+function batTrack(a, b) { // called with each new GPS fix
+  if (!bat || !a || !b) return;
+  const d = dist(a, b), dt = (b.t - a.t) / 1000;
+  if (d < 1 || d > 300 || dt <= 0) return;
+  bat.used += d / 1000 * whPerKm(d / dt * 3.6) / 1000;
+  store.set('bat', bat);
+}
+function energyKWh(steps, from = 0, partial = 1) { // kWh for steps[from..], first one only partly left
+  let e = 0;
+  for (let i = from; i < steps.length; i++) {
+    const s = steps[i], f = i === from ? partial : 1;
+    if (s.distance > 0) e += s.distance * f / 1000 * whPerKm(s.distance / Math.max(s.duration, 1) * 3.6) / 1000;
+  }
+  return e;
+}
+function showBat(el, cell, arr) {
+  if (arr == null) { el.textContent = 'მიუთითე'; cell.classList.remove('low', 'mid'); return; }
+  const a = Math.round(arr);
+  el.textContent = (a < 0 ? 0 : a) + '%';
+  cell.classList.toggle('low', a < 10); cell.classList.toggle('mid', a >= 10 && a < 20);
+}
+function batArrival(kwh) { const n = batNow(); return n == null ? null : n - kwh / CARS[batCar].cap * 100; }
+function batPreview() {
+  if (!route) return;
+  showBat($('rBat'), $('rBatW'), batArrival(energyKWh(route.legs[0].steps)));
+}
+function batLive(kwh) {
+  const a = batArrival(kwh);
+  showBat($('batA'), $('bat'), a);
+  if (a != null && a < 10 && !batWarned) {
+    batWarned = true; beep(2, 660);
+    toastAction(`ჩასვლისას ბატარეა დაახლოებით ${Math.max(0, Math.round(a))}% დარჩება`, 'დამტენები', openChgList);
+  }
+}
+let batTmp = 80;
+function setBatTmp(v) { batTmp = Math.max(1, Math.min(100, Math.round(v))); $('batV').textContent = batTmp + '%'; $('batR').value = batTmp; }
+function openBat() {
+  closeSettings(); closeChgList();
+  const n = batNow(); setBatTmp(n == null ? (bat ? bat.pct : 80) : n);
+  document.querySelectorAll('#batCar button').forEach(b => b.classList.toggle('on', b.dataset.c === batCar));
+  $('batPanel').hidden = $('setBg').hidden = false;
+}
+function closeBat() { $('batPanel').hidden = true; if ($('chgPanel').hidden) $('setBg').hidden = true; }
+$('bat').onclick = $('rBatW').onclick = openBat;
+$('closeBat').onclick = closeBat;
+$('batR').oninput = () => setBatTmp(+$('batR').value);
+$('batMinus').onclick = () => setBatTmp(batTmp - 1);
+$('batPlus').onclick = () => setBatTmp(batTmp + 1);
+document.querySelectorAll('#batCar button').forEach(b => b.onclick = () => {
+  batCar = b.dataset.c; store.set('batCar', batCar);
+  document.querySelectorAll('#batCar button').forEach(x => x.classList.toggle('on', x === b));
+});
+$('batOk').onclick = () => {
+  bat = { pct: batTmp, used: 0, t: Date.now() }; store.set('bat', bat); batWarned = false;
+  closeBat(); batPreview(); if (navigating) updateNav();
+};
 $('toggleChargers').onclick = () => { chargersOn = !chargersOn; store.set('chargersOn', chargersOn); drawChargers(); };
 async function countChargersOnRoute() {
   if (!route) return;
@@ -1197,7 +1269,7 @@ applyTheme(); setInterval(applyTheme, 5 * 60 * 1000);
 function openSettings() { $('settings').hidden = $('setBg').hidden = false; $('ocmKey').value = store.get('ocmKey', '') || ''; }
 function closeSettings() { $('settings').hidden = $('setBg').hidden = true; }
 $('gear').onclick = openSettings;
-$('closeSet').onclick = closeSettings; $('setBg').onclick = () => { closeSettings(); closeChgList(); };
+$('closeSet').onclick = closeSettings; $('setBg').onclick = () => { closeSettings(); closeChgList(); closeBat(); };
 $('ocmKey').onchange = () => {
   const k = $('ocmKey').value.trim(); store.set('ocmKey', k || null);
   localStorage.removeItem('ocm_chargers'); chargers = null; drawChargers();

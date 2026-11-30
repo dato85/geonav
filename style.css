@@ -217,3 +217,16 @@ body.day #man .main{background:#56606f}body.day #man .then{background:#4a5361}bo
 #chgUl li small{display:block;font-size:14px;color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #chgUl li .km{font-size:20px;font-weight:800;white-space:nowrap}
 #chgUl .empty{background:none;color:var(--m);cursor:default}
+
+/* Battery at arrival */
+#eta .bat{display:flex;flex-direction:column;align-items:center;justify-content:center;background:none;border:0;color:var(--t);font:inherit;padding:0 6px;cursor:pointer;min-height:48px}
+#eta .bat b{font-size:20px;font-weight:800;line-height:1}#eta .bat small{font-size:11px;color:var(--m);margin-top:2px}
+.bat.low b,.batcell.low b{color:#ff5d5d!important}.bat.mid b,.batcell.mid b{color:#ffb547!important}
+.batcell{cursor:pointer}
+#batPanel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,calc(100% - 32px));z-index:1600;padding:18px;display:flex;flex-direction:column;gap:14px}
+#batPanel .batbig{display:flex;align-items:center;justify-content:center;gap:24px}
+#batPanel .batbig b{font-size:54px;font-weight:800;min-width:150px;text-align:center}
+#batPanel .batbig .btn{width:64px;min-height:64px;font-size:32px}
+#batPanel input{width:100%;height:40px}
+#batPanel .seg button{font-size:14px}
+#batPanel .hint{margin:0;font-size:13px;color:var(--m)}
