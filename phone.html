@@ -275,7 +275,8 @@ if (pair) {
     try { r.start(); } catch { $('mic').classList.remove('rec'); }
   };
   // Opened from the iPhone share sheet (Shortcut "GeoNav": …/phone.html?go=<shared text or link>): find it and send it to the car by itself
-  const go = new URLSearchParams(location.search).get('go');
+  // everything after ?go= (also works when the Shortcut did not URL-encode the shared link and it contains its own & or =)
+  const go = (() => { const m = location.href.match(/[?&]go=([\s\S]*)$/); if (!m) return ''; let v = m[1].replace(/#.*$/, ''); try { v = decodeURIComponent(v); } catch { try { v = decodeURI(v); } catch {} } return v.trim(); })();
   if (go) {
     history.replaceState(null, '', location.pathname + location.hash);
     $('dq').value = go.slice(0, 300);
