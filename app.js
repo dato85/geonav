@@ -28,7 +28,7 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 };
-const TT_KEY = '6be032f6-3960-4cc4-a8b9-345eefd24e9e'; // owner's free TomTom key (limit it to dato85.github.io in the TomTom dashboard)
+const TT_KEY = 'E1Y7Lnh3HRMYJ6cH2Mw0lGhmBR001TUs'; // owner's free TomTom key (limit it to dato85.github.io in the TomTom dashboard)
 function ttKey() { return (store.get('ttKey', '') || TT_KEY).trim(); }
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function toast(msg, ms = 2500) {
