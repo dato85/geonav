@@ -235,8 +235,11 @@ function addOurLayers() {
   const top = (lays.slice(bi + 1).find(l => l.type === 'symbol') || {}).id, before = 'bld-3d';
   addChargerIcons();
   map.addLayer({ id: 'dim', type: 'fill', source: 'dim', paint: { 'fill-color': '#000', 'fill-opacity': 0 } }, 'bld-3d');
+  // alternatives: light blue with a dark edge, clearly different from grey roads (tap one to take it)
+  map.addLayer({ id: 'alt-casing', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#0b2a5c', 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 7, 16, 12, 19, 20] } }, before);
   map.addLayer({ id: 'alt-line', type: 'line', source: 'alts', layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#8a939e', 'line-opacity': 0.85, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 16, 9, 19, 16] } }, before);
+    paint: { 'line-color': '#8ec2ff', 'line-opacity': 0.95, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4.5, 16, 8, 19, 14], 'line-dasharray': [2, 1.2] } }, before);
   map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-gradient': casingGrad(shownFrac), 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 7, 16, 13, 19, 24] } }, before);
   map.addLayer({ id: 'conn', type: 'line', source: 'conn', layout: { 'line-cap': 'round' },
@@ -247,7 +250,7 @@ function addOurLayers() {
     paint: { 'line-gradient': routeGrad(shownFrac), 'line-opacity': 0.28, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4.5, 16, 8.5, 19, 16] } }, top);
   map.addLayer({ id: 'alt-lbl', type: 'symbol', source: 'altlbl',
     layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 15, 'text-allow-overlap': true },
-    paint: { 'text-color': '#fff', 'text-halo-color': '#33404f', 'text-halo-width': 3 } });
+    paint: { 'text-color': '#fff', 'text-halo-color': '#1f5fd6', 'text-halo-width': 4 } });
   map.addLayer({ id: 'chg', type: 'symbol', source: 'chg',
     layout: { 'icon-image': ['case', ['==', ['get', 'col'], '#0f7a8a'], 'chg-ocm', 'chg-osm'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.45, 13, 0.7, 17, 0.95],
       'icon-allow-overlap': true, 'icon-ignore-placement': true } });
@@ -753,6 +756,7 @@ function drawAlts() {
     lbls.push({ type: 'Feature', properties: { label: `${diff > 0 ? '+' : ''}${diff} წთ · ${fmtDist(r.distance)}` }, geometry: { type: 'Point', coordinates: c[Math.floor(c.length / 2)] } });
   });
   setSrc('alts', FC(alts)); setSrc('altlbl', FC(lbls));
+  if (!navigating && alts.length && dest && dest.altHint !== alts.length) { dest.altHint = alts.length; toast(`${alts.length === 1 ? 'ნაპოვნია სხვა გზაც' : 'ნაპოვნია ' + alts.length + ' სხვა გზა'}: ღია ლურჯი წყვეტილი ხაზი, დააჭირე და აირჩევ`, 4000); }
   $('alts').hidden = routes.length < 2 || navigating;
   $('alts').innerHTML = routes.map((r, k) => `<button class="btn small ${k === idx ? 'on' : ''}" data-k="${k}">${fmtTime(r.duration)}<small>${fmtDist(r.distance)}</small></button>`).join('');
   $('alts').querySelectorAll('button').forEach(b => b.onclick = () => selectRoute(+b.dataset.k, false));
