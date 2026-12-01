@@ -178,18 +178,6 @@ async function getStyle(mode) {
   // 3D buildings (and then our route) go above ALL roads, bridges and buildings, under the labels
   let lastNonSym = -1; layers.forEach((l, i) => { if (l.type !== 'symbol') lastNonSym = i; });
   layers.splice(lastNonSym + 1, 0, ext);
-  if (satOn) { // satellite photo (Esri World Imagery) under roads, buildings outline and labels, like a "hybrid" map
-    src.sources.sat = { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 512, maxzoom: 19, // 512: 4x fewer image requests (a bit softer) so it keeps up while driving
-      attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' };
-    const ri = layers.findIndex(l => l['source-layer'] === 'transportation' || l.id === 'building');
-    layers.splice(ri < 0 ? 1 : ri, 0, { id: 'sat', type: 'raster', source: 'sat', paint: { 'raster-fade-duration': 0 } });
-    for (const l of layers) {
-      if (l.id === 'building') l.paint['fill-opacity'] = 0;
-      if (l.id === 'bld-line') { l.paint['line-color'] = 'rgba(255,255,255,.35)'; }
-      if (l.type === 'line' && l['source-layer'] === 'transportation') l.paint = { ...l.paint, 'line-opacity': /casing/.test(l.id) ? 0 : 0.45 };
-      if (l.type === 'symbol' && l.paint && l.layout && l.layout['text-field']) l.paint = { ...l.paint, 'text-color': '#fff', 'text-halo-color': 'rgba(0,0,0,.85)', 'text-halo-width': 1.6 };
-    }
-  }
   src.layers = layers;
   src.sky = mode === 'day'
     ? { 'sky-color': '#8fb8e0', 'horizon-color': '#dde6ee', 'fog-color': '#e4e1da', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0.6 }
@@ -219,16 +207,15 @@ function scaleW(w, k) { // multiply a line-width value / zoom function by k
   }
   return w;
 }
-let styleMode = null, satOn = store.get('satOn', false);
+let styleMode = null;
 async function loadStyle(mode) {
-  if (styleMode === mode + satOn) return;
-  styleMode = mode + satOn;
+  if (styleMode === mode) return;
+  styleMode = mode;
   try { map.setStyle(await getStyle(mode), { diff: false }); }
   catch (e) { styleMode = null; toast('რუკა ვერ ჩაიტვირთა: ' + e.message, 5000); setTimeout(applyTheme, 15000); }
 }
 map.on('style.load', addOurLayers);
-$('satBtn').classList.toggle('on', satOn);
-$('satBtn').onclick = () => { satOn = !satOn; store.set('satOn', satOn); $('satBtn').classList.toggle('on', satOn); loadStyle(curMode); };
+
 function addOurLayers() {
   if (!map.getLayer('bld-3d')) return; // placeholder style
   for (const id in SD) if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: SD[id], lineMetrics: id === 'route' });
