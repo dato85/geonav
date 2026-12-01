@@ -48,6 +48,7 @@ hr{border:0;border-top:1px solid #2a3038;margin:18px 0;width:100%}
 #pick button{margin-top:10px;background:var(--g)}
 #dMsg{color:var(--m);font-size:14px;margin-top:6px}#dMsg:empty{display:none}
 #paste{min-height:44px;font-size:15px;margin-top:8px}
+#paste.big{min-height:64px;font-size:17px;background:var(--g);color:#fff}
 </style>
 </head>
 <body>
@@ -277,13 +278,19 @@ if (pair) {
   // Opened from the iPhone share sheet (Shortcut "GeoNav": …/phone.html?go=<shared text or link>): find it and send it to the car by itself
   // everything after ?go= (also works when the Shortcut did not URL-encode the shared link and it contains its own & or =)
   const go = (() => { const m = location.href.match(/[?&]go=([\s\S]*)$/); if (!m) return ''; let v = m[1].replace(/#.*$/, ''); try { v = decodeURIComponent(v); } catch { try { v = decodeURI(v); } catch {} } return v.trim(); })();
-  if (go) {
+  const autoSend = () => { let n = 0; const t = setInterval(() => { // a single clear place (link / coordinates): send it; a list of search results: you pick
+      if (!$('pick').hidden && pick) { clearInterval(t); $('send').click(); } else if (++n > 40 || (!$('res').hidden && $('res').querySelector('li[data-i]'))) clearInterval(t);
+    }, 500); };
+  if (go === 'clip') { // Shortcut copied the shared place to the clipboard: iPhone only lets the page read it after one tap
+    history.replaceState(null, '', location.pathname + location.hash);
+    const b = $('paste'); b.className = 'big'; b.textContent = '📋 დააჭირე: ადგილის ჩასმა და მანქანაში გაგზავნა';
+    $('dMsg').textContent = 'დააჭირე ზემოთ ღილაკს, მერე „Paste“-ს (ან „ჩასმა“-ს).';
+    const op = b.onclick; b.onclick = async () => { b.onclick = op; b.className = 'sec'; b.textContent = '📋 ბმულის ჩასმა'; await op(); autoSend(); };
+  } else if (go) {
     history.replaceState(null, '', location.pathname + location.hash);
     $('dq').value = go.slice(0, 300);
     fromText(go).then(ok => { if (!ok) search(go.trim().slice(0, 200)); });
-    let n = 0; const t = setInterval(() => { // a single clear place (link / coordinates): send it; a list of search results: you pick
-      if (!$('pick').hidden && pick) { clearInterval(t); $('send').click(); } else if (++n > 40 || (!$('res').hidden && $('res').querySelector('li[data-i]'))) clearInterval(t);
-    }, 500);
+    autoSend();
   }
   $('send').onclick = async () => {
     if (!pick) return;
