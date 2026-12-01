@@ -87,6 +87,7 @@ const map = new maplibregl.Map({
 });
 window.gnMap = map; // for debugging
 window.gnPos = (lat, lng, speed, hdg, acc = 5) => onPos({ coords: { latitude: lat, longitude: lng, speed, heading: hdg, accuracy: acc } }, true); // testing hook
+window.gnDest = (...a) => setDestination(...a); window.gnNav = () => ({ offLine, me, route, routing }); // testing hooks
 map.keyboard.disableRotation(); // touch: drag, pinch-zoom, two-finger rotate and tilt all work
 let lvT = 0;
 map.on('moveend', () => { clearTimeout(lvT); lvT = setTimeout(() => { const c = map.getCenter(); store.set('lastView2', { lat: c.lat, lng: c.lng, z: Math.round(map.getZoom()) }); }, 2000); });
@@ -372,9 +373,13 @@ function onPos(p, sim) {
     const sn = snapToRoute(me);
     me.off = sn.d;
     const agree = me.agree = course == null || Math.abs(((sn.bearing - course) % 360 + 540) % 360 - 180) < 50; // driving along the line, not across it
-    if (offLine ? sn.d < 12 && agree : sn.d > SNAP_M) offLine = !offLine;
+    if (offLine ? sn.d < 12 && agree : sn.d > SNAP_M || (sn.d > 12 && !agree && (me.speed || 0) > 3)) offLine = !offLine; // turning off: let go of the line at once
     if (!offLine) { me.lat = sn.lat; me.lng = sn.lng; heading = sn.bearing; doneFrac = sn.frac; lastSeg = sn.seg; }
-    else if (prev && dist(prev, me) < 40) { me.lat = prev.lat + (me.lat - prev.lat) * 0.7; me.lng = prev.lng + (me.lng - prev.lng) * 0.7; } // damp sideways GPS jumps
+    else {
+      const rs = snapToRoads(me, course);
+      if (rs) { me.lat = rs.lat; me.lng = rs.lng; if ((me.speed || 0) > 2) heading = rs.bearing; }
+      else if (prev && dist(prev, me) < 40) { me.lat = prev.lat + (me.lat - prev.lat) * 0.7; me.lng = prev.lng + (me.lng - prev.lng) * 0.7; } // damp sideways GPS jumps
+    }
   }
   if (!meMarker) {
     const el = document.createElement('div'); el.className = 'car'; el.innerHTML = carSvg();
@@ -597,7 +602,6 @@ async function calcRoute(fit, reroute) {
     // when driving, start the new route in the direction you are already going (no U-turn suggestions)
     const brg = navigating && (me.speed || 0) > 2 ? `&bearings=${Math.round(heading) % 360},60;` : '';
     const url = `${OSRM}${me.lng},${me.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true&alternatives=${reroute ? 'false' : '3'}${brg}`;
-    if (reroute) toast('ახალ გზას ვეძებ…', 1500);
     if (reroute) { setSrc('alts', FC()); setSrc('altlbl', FC()); }
     const ask = base => fetch(base + url.slice(OSRM.length), { signal: ac.signal }).then(r => r.json()).then(j => { if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code); return j; });
     const j = await Promise.any([ask(OSRM), ask(OSRM2)]).catch(e => { throw (e.errors && e.errors.find(x => x.name !== 'AbortError')) || (e.errors && e.errors[0]) || e; });
@@ -614,7 +618,7 @@ async function calcRoute(fit, reroute) {
     }
     selectRoute(0, fit && !resumeNav);
     if (resumeNav) $('startNav').click(); // reopened during a trip: carry on straight away
-    if (reroute) { toast('მარშრუტი გადაითვალა', 3000); say(['reroute'], 2); }
+    if (reroute) { dimRoute(false); toast('ახალი მარშრუტი', 2000); say(['reroute'], 0); }
     if (!reroute && routes.length < 3) setTimeout(() => addViaAlts(routes[0], brg), 300); // OSRM often gives no alternatives: look for more in the background
   } catch (err) { if (routingAC !== ac) return; toast('მარშრუტი ვერ მოიძებნა: ' + (err.name === 'AbortError' ? 'ინტერნეტი ნელია' : err.message), 4000); if (reroute) lastReroute = Date.now() - 3000; }
   finally { clearTimeout(to); if (routingAC === ac) { routing = false; routingAC = null; routingRe = false; } }
@@ -880,11 +884,35 @@ function snapToRoute(p) {
   const cum = projCache.cum, tot = cum[cum.length - 1] || 1;
   return { lat: ll.lat, lng: ll.lng, d: best * pxToM(p.lat), bearing: bearing(a, b), seg: bi - 1, frac: (cum[bi - 1] + pdist(pts[bi - 1], bp)) / tot };
 }
+// Off the blue line: keep the arrow on the real street you are driving (OSM roads around you), not on the old route
+function snapToRoads(p, course) {
+  if (!limWays.size) return null;
+  const P = proj(p.lat, p.lng), m = pxToM(p.lat), tol = 25 / m;
+  let best = Infinity, bp = null, bb = 0;
+  for (const w of limWays.values()) {
+    const b = w.bb; if (P.x < b.x0 - tol || P.x > b.x1 + tol || P.y < b.y0 - tol || P.y > b.y1 + tol) continue;
+    for (let i = 1; i < w.pts.length; i++) {
+      const A = w.pts[i - 1], B = w.pts[i], c = closestOnSeg(P, A, B); let d = pdist(P, c);
+      if (d > tol) continue;
+      let sb = (Math.atan2(B.x - A.x, A.y - B.y) * 180 / Math.PI + 360) % 360;
+      if (course != null) { const diff = Math.abs(((sb - course) % 360 + 540) % 360 - 180); if (diff > 90) sb = (sb + 180) % 360; if (Math.min(diff, 180 - diff) > 35) d += 12 / m; }
+      if (w.hw === 'service') d += 5 / m;
+      if (d < best) { best = d; bp = c; bb = sb; }
+    }
+  }
+  if (!bp) return null;
+  const ll = unproj(bp); return { lat: ll.lat, lng: ll.lng, bearing: bb };
+}
 function distToRoute(p) {
   const pts = routePts(), P = proj(p.lat, p.lng);
   let best = Infinity;
   for (let i = 1; i < pts.length; i++) { const d = pdist(P, closestOnSeg(P, pts[i - 1], pts[i])); if (d < best) best = d; }
   return best * pxToM(p.lat);
+}
+let routeDim = false;
+function dimRoute(on) { // old blue line fades while you drive off it
+  if (on === routeDim) return; routeDim = on;
+  try { Object.entries({ 'route-line': 1, 'route-casing': 1, 'route-ghost': 0.28 }).forEach(([id, o]) => map.getLayer(id) && map.setPaintProperty(id, 'line-opacity', on ? o * 0.3 : o)); } catch {}
 }
 function updateNav() {
   if (!route || !me) return;
@@ -893,6 +921,11 @@ function updateNav() {
   offCount = (off > OFF_ROUTE_M || (offLine && off > 20) || (off > 16 && me.agree === false && (me.speed || 0) > 3)) && me.acc < 60 ? offCount + 1 : 0; // driving across/away from the line counts too // 2 fixes in a row off the line (~2 s) = you turned off
   if (offCount >= 2 && !(routing && routingRe) && Date.now() - lastReroute > 4000) {
     lastReroute = Date.now(); offCount = 0; calcRoute(false, true); return;
+  }
+  dimRoute(offLine);
+  if (offLine) { // off the old route: no stale instructions, just follow the road until the new route is ready
+    $('manIcon').innerHTML = MAN_ICON.straight; $('manDist').textContent = ''; $('manRoad').textContent = 'ახალ გზას ვითვლი…'; $('then').hidden = true;
+    return;
   }
   const steps = route.legs[0].steps;
   if (stepIdx === 0) stepIdx = 1; // step 0 is "depart"; show the first real manoeuvre
