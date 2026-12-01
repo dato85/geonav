@@ -88,7 +88,7 @@ const map = new maplibregl.Map({
 window.gnMap = map; // for debugging
 try { document.getElementById('appVer').textContent = 'ვერსია ' + (([...document.scripts].map(x => x.src).find(x => /app\.js\?v=/.test(x)) || '').match(/v=(\d+)/) || [])[1]; } catch {}
 window.gnPos = (lat, lng, speed, hdg, acc = 5) => onPos({ coords: { latitude: lat, longitude: lng, speed, heading: hdg, accuracy: acc } }, true); // testing hook
-window.gnDest = (...a) => setDestination(...a); window.gnNav = () => ({ offLine, me, route, routing, mk: meMarker && meMarker.getLngLat(), done: shownFrac }); // testing hooks
+window.gnDest = (...a) => setDestination(...a); window.gnNav = () => ({ offLine, me, route, routing, dest, recalc: () => calcRoute(false), vias: () => drawVias(), mk: meMarker && meMarker.getLngLat(), done: shownFrac }); // testing hooks
 map.keyboard.disableRotation(); // touch: drag, pinch-zoom, two-finger rotate and tilt all work
 let lvT = 0;
 map.on('moveend', () => { clearTimeout(lvT); lvT = setTimeout(() => { const c = map.getCenter(); store.set('lastView2', { lat: c.lat, lng: c.lng, z: Math.round(map.getZoom()) }); }, 2000); });
@@ -528,6 +528,20 @@ map.on('click', async e => {
   if ((f = pick('alt-line'))) { selectRoute(f.properties.k, false); return; }
   if ((f = pick('chg'))) { chargerPopup(chargers[f.properties.i]); return; }
   if ((f = pick('cams'))) { camPopup(f.properties); return; }
+  if (dest && route) { // a route is on screen and you tapped a street: offer "go this way"
+    const road = map.queryRenderedFeatures(box).find(h => h.sourceLayer === 'transportation' && h.geometry.type !== 'Point' && !/path|rail|ferry|aeroway|transit|pier/.test(h.properties.class || ''));
+    if (road) {
+      const el2 = document.createElement('div'); el2.className = 'tapcard';
+      const rn = road.properties['name:ka'] || road.properties.name || 'ეს გზა';
+      el2.innerHTML = `<div class="tc-name"></div><button class="btn on tc-go tc-via">🛣 ამ გზით წასვლა</button>${(dest.via || []).length ? '<button class="btn tc-go tc-clr">გზების გასუფთავება</button>' : ''}${navigating ? '' : '<button class="btn tc-go tc-here">📍 აქ წასვლა</button>'}`;
+      el2.querySelector('.tc-name').textContent = rn;
+      const at2 = e.lngLat; openPop(at2, el2);
+      el2.querySelector('.tc-via').onclick = () => { closePop(); dest.via = [...(dest.via || []), { lat: at2.lat, lng: at2.lng }].slice(-3); drawVias(); toast('მარშრუტი ამ გზით გადაეწყობა', 2500); calcRoute(false, navigating); };
+      const c = el2.querySelector('.tc-clr'); if (c) c.onclick = () => { closePop(); dest.via = []; drawVias(); calcRoute(false, navigating); };
+      const h = el2.querySelector('.tc-here'); if (h) h.onclick = () => { closePop(); setDestination(at2.lat, at2.lng, rn, '', true); };
+      return;
+    }
+  }
   if (navigating) return;
   f = hits.find(h => /^poi_/.test(h.layer.id));
   const el = document.createElement('div'); el.className = 'tapcard';
@@ -549,6 +563,12 @@ map.on('click', async e => {
   el.querySelector('.tc-addr').textContent = addr;
   el.querySelector('.tc-go').onclick = () => { closePop(); setDestination(at.lat, at.lng, name, addr); };
 });
+// Your own "go this way" points (tap a street while a route is shown): small white dots on the map
+let viaMarkers = [];
+function drawVias() {
+  viaMarkers.forEach(m => m.remove()); viaMarkers = [];
+  for (const v of (dest && dest.via) || []) { const el = document.createElement('div'); el.className = 'via'; viaMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([v.lng, v.lat]).addTo(map)); }
+}
 const longPress = ll => { if (Date.now() - lpFired < 1500) return; lpFired = Date.now(); setDestination(ll.lat, ll.lng, 'არჩეული წერტილი', `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`, true); };
 map.on('contextmenu', e => longPress(e.lngLat));
 { // touch long-press (≈0.6 s without moving) sets the destination
@@ -596,7 +616,7 @@ async function setDestination(lat, lng, name, addr = '', exact = false) {
   const orig = { lat, lng };
   const fix = store.get('destFix', []).find(f => dist(f.from, orig) < 80); // you moved the pin here before: use your entrance
   if (fix) { lat = fix.to.lat; lng = fix.to.lng; exact = true; setTimeout(() => toast('შენი შენახული მისასვლელი', 3000), 800); }
-  dest = { lat, lng, name, addr, orig, fixed: !!fix };
+  dest = { lat, lng, name, addr, orig, fixed: !!fix }; drawVias();
   closePop();
   if (!destMarker) {
     const el = document.createElement('div'); el.className = 'dest'; // a slim pin: blue like the route, white dot, tip on the exact spot
@@ -665,18 +685,19 @@ async function calcRoute(fit, reroute) {
     // when driving, start the new route in the direction you are already going (no U-turn suggestions)
     const brg = navigating && (me.speed || 0) > 2 ? `&bearings=${Math.round(heading) % 360},60;` : '';
     const tgs = (!dest.fixed && await destTargets(dest)) || [{ lat: dest.lat, lng: dest.lng, gap: 0, match: true }];
-    const path = (tg, alts) => `${me.lng},${me.lat};${tg.lng.toFixed(6)},${tg.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true&alternatives=${alts}${brg}`;
+    const vias = (dest.via || []).map(v => `${v.lng.toFixed(6)},${v.lat.toFixed(6)};`).join('');
+    const path = (tg, alts) => `${me.lng},${me.lat};${vias}${tg.lng.toFixed(6)},${tg.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true&alternatives=${vias ? 'false&continue_straight=true' : alts}${brg ? brg + ';'.repeat((dest.via || []).length) : ''}`;
     if (reroute) { setSrc('alts', FC()); setSrc('altlbl', FC()); }
     const ask = (base, q) => fetch(base + q, { signal: ac.signal }).then(r => r.json()).then(j => { if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code); return j; });
     const both = q => Promise.any([ask(OSRM, q), ask(OSRM2, q)]);
     const extra = tgs.slice(1).map(tg => both(path(tg, 'false')).then(j => ({ r: j.routes[0], tg })).catch(() => null));
     const j = await both(path(tgs[0], reroute ? 'false' : '3')).catch(e => { throw (e.errors && e.errors.find(x => x.name !== 'AbortError')) || (e.errors && e.errors[0]) || e; });
     if (routingAC !== ac) return; // a newer request replaced this one
-    routes = j.routes.map(fixTurns);
+    routes = j.routes.map(r => fixTurns(mergeLegs(r)));
     // the other street sides: keep one if it is clearly quicker (cost = driving time + a little for the walk from where you stop)
     const anyM = tgs.some(t => t.match), cost = (r, tg) => r.duration + tg.gap * 0.6 + (tg.match || !anyM ? 0 : 90);
     let bestC = cost(routes[0], tgs[0]);
-    for (const x of await Promise.all(extra)) if (x && cost(x.r, x.tg) < bestC - 15) { bestC = cost(x.r, x.tg); routes = [fixTurns(x.r), ...routes.filter(r => r !== routes[0])]; }
+    for (const x of await Promise.all(extra)) if (x && cost(x.r, x.tg) < bestC - 15) { bestC = cost(x.r, x.tg); routes = [fixTurns(mergeLegs(x.r)), ...routes.filter(r => r !== routes[0])]; }
     // OSRM has no traffic and over-rates fast roads (e.g. the embankment): in town, take the clearly shorter way when it is almost as quick
     if (!navigating) { // only when planning: never swap the road under you while driving
       const b0 = routes[0], sh = routes.reduce((a, r) => r.duration <= b0.duration * 1.15 && r.distance < a.distance ? r : a, b0);
@@ -689,7 +710,7 @@ async function calcRoute(fit, reroute) {
     selectRoute(0, fit && !resumeNav);
     if (resumeNav) $('startNav').click(); // reopened during a trip: carry on straight away
     if (reroute) { dimRoute(false); toast('ახალი მარშრუტი', 2000); say(['reroute'], 0); }
-    if (!reroute && routes.length < 3) setTimeout(() => addViaAlts(routes[0], brg), 300); // OSRM often gives no alternatives: look for more in the background
+    if (!reroute && routes.length < 3 && !(dest.via || []).length) setTimeout(() => addViaAlts(routes[0], brg), 300); // OSRM often gives no alternatives: look for more in the background
   } catch (err) { if (routingAC !== ac) return; toast('მარშრუტი ვერ მოიძებნა: ' + (err.name === 'AbortError' ? 'ინტერნეტი ნელია' : err.message), 4000); if (reroute) lastReroute = Date.now() - 3000; }
   finally { clearTimeout(to); if (routingAC === ac) { routing = false; routingAC = null; routingRe = false; } }
 }
@@ -794,7 +815,7 @@ function clearAll() {
   stopNav();
   route = dest = null; routes = [];
   setSrc('route', FC()); setSrc('conn', FC()); setSrc('alts', FC()); setSrc('altlbl', FC());
-  destMarker && destMarker.remove(); destMarker = null;
+  destMarker && destMarker.remove(); destMarker = null; viaMarkers.forEach(m => m.remove()); viaMarkers = [];
   $('dstBox').hidden = true; $('q').value = ''; document.body.classList.remove('route');
   wxRoute = null; wxRouteKey = ''; wxBadge();
 }
@@ -1000,6 +1021,7 @@ function updateNav() {
     lastReroute = Date.now(); offCount = 0; calcRoute(false, true); return;
   }
   dimRoute(offLine);
+  if (dest && dest.via && dest.via.length && dist(me, dest.via[0]) < 60) { dest.via.shift(); drawVias(); } // passed your point
   if (offLine) { // off the old route: no stale instructions, just follow the road until the new route is ready
     $('manIcon').innerHTML = MAN_ICON.straight; $('manDist').textContent = ''; $('manRoad').textContent = 'ახალ გზას ვითვლი…'; $('then').hidden = true;
     return;
