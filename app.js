@@ -187,6 +187,12 @@ async function getStyle(mode) {
   layers.splice(lastNonSym + 2, 0, { id: 'gn-housenum', type: 'symbol', source: 'openmaptiles', 'source-layer': 'housenumber', minzoom: 16.5,
     layout: { 'text-field': ['get', 'housenumber'], 'text-font': sym ? sym.layout['text-font'] : ['Noto Sans Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 16.5, 10, 19, 14], 'text-padding': 2, visibility: store.get('houseNums', true) ? 'visible' : 'none' },
     paint: { 'text-color': mode === 'day' ? '#5b5f66' : '#aab1bc', 'text-halo-color': mode === 'day' ? 'rgba(255,255,255,.85)' : 'rgba(17,20,24,.85)', 'text-halo-width': 1.2 } });
+  // Live traffic (TomTom, free key in settings): coloured lines over the roads, under buildings and our route
+  if (ttKey() && store.get('traffic', true)) {
+    src.sources.gnTraffic = { type: 'raster', tileSize: 256, minzoom: 9, maxzoom: 18, attribution: '© TomTom',
+      tiles: [`https://api.tomtom.com/traffic/map/4/tile/flow/${mode === 'day' ? 'relative0' : 'relative0-dark'}/{z}/{x}/{y}.png?tileSize=256&thickness=8&key=${encodeURIComponent(ttKey())}`] };
+    layers.splice(lastNonSym + 1, 0, { id: 'gn-traffic', type: 'raster', source: 'gnTraffic', paint: { 'raster-opacity': 0.85 } });
+  }
   src.layers = layers;
   src.sky = mode === 'day'
     ? { 'sky-color': '#8fb8e0', 'horizon-color': '#dde6ee', 'fog-color': '#e4e1da', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0.6 }
@@ -223,6 +229,7 @@ async function loadStyle(mode) {
   try { map.setStyle(await getStyle(mode), { diff: false }); }
   catch (e) { styleMode = null; toast('რუკა ვერ ჩაიტვირთა: ' + e.message, 5000); setTimeout(applyTheme, 15000); }
 }
+const reStyle = () => { const m = styleMode; styleMode = null; if (m) loadStyle(m); };
 map.on('style.load', addOurLayers);
 
 function addOurLayers() {
@@ -692,6 +699,25 @@ async function destTargets(d) {
   } catch {}
   return d.tgts;
 }
+// TomTom (free key): how long each route takes in today's traffic. OSRM keeps giving the turns; TomTom re-times the same line.
+const TT_KEY = '';
+function ttKey() { return (store.get('ttKey', '') || TT_KEY).trim(); }
+async function trafficTimes(rs, signal) {
+  const k = ttKey(); if (!k || !rs.length) return;
+  await Promise.all(rs.map(async r => {
+    if (r.ttDone) return;
+    try {
+      const c = r.geometry.coordinates, n = Math.max(1, Math.ceil(c.length / 120)), pts = c.filter((_, i) => i % n === 0 || i === c.length - 1);
+      const a = c[0], b = c[c.length - 1];
+      const u = `https://api.tomtom.com/routing/1/calculateRoute/${a[1]},${a[0]}:${b[1]},${b[0]}/json?traffic=true&travelMode=car&routeRepresentation=summaryOnly&key=${encodeURIComponent(k)}`;
+      const j = await (await fetch(u, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ supportingPoints: pts.map(([x, y]) => ({ latitude: y, longitude: x })) }) })).json();
+      const sm = j.routes && j.routes[0] && j.routes[0].summary; if (!sm || !sm.travelTimeInSeconds) return;
+      const f = sm.travelTimeInSeconds / (r.duration || 1); if (!(f > 0.3 && f < 6)) return;
+      r.legs.forEach(l => l.steps.forEach(st => { st.duration *= f; })); // every step in traffic time: the ETA while driving stays right
+      r.durFree = r.duration; r.duration = sm.travelTimeInSeconds; r.jam = sm.trafficDelayInSeconds || 0; r.ttDone = true;
+    } catch {}
+  }));
+}
 async function calcRoute(fit, reroute) {
   if (!me || !dest) return;
   if (routing && reroute && !routingRe && routingAC) routingAC.abort(); // you left the line: drop the slow background check, reroute now
@@ -714,8 +740,17 @@ async function calcRoute(fit, reroute) {
     const anyM = tgs.some(t => t.match), cost = (r, tg) => r.duration + tg.gap * 0.6 + (tg.match || !anyM ? 0 : 90);
     let bestC = cost(routes[0], tgs[0]);
     for (const x of await Promise.all(extra)) if (x && cost(x.r, x.tg) < bestC - 15) { bestC = cost(x.r, x.tg); routes = [fixTurns(mergeLegs(x.r)), ...routes.filter(r => r !== routes[0])]; }
+    let traf = false;
+    if (ttKey() && !reroute) { // live traffic: re-time every candidate (max ~3 s), then the quickest in traffic goes first
+      const tac = new AbortController(), tto = setTimeout(() => tac.abort(), 3500); ac.signal.addEventListener('abort', () => tac.abort());
+      await trafficTimes(routes, tac.signal); clearTimeout(tto);
+      if (routingAC !== ac) return;
+      traf = routes.some(r => r.ttDone);
+      if (traf) routes = routes.slice().sort((x, y) => x.duration - y.duration);
+      if (traf && !navigating && routes[0].jam > 180) toast(`საცობი გზაზე: +${Math.round(routes[0].jam / 60)} წთ (დრო უკვე ითვალისწინებს)`, 4000);
+    }
     // OSRM has no traffic and over-rates fast roads (e.g. the embankment): in town, take the clearly shorter way when it is almost as quick
-    if (!navigating) { // only when planning: never swap the road under you while driving
+    if (!navigating && !traf) { // only when planning: never swap the road under you while driving
       const b0 = routes[0], sh = routes.reduce((a, r) => r.duration <= b0.duration * 1.15 && r.distance < a.distance ? r : a, b0);
       if (sh !== b0 && sh.distance < b0.distance * 0.92) routes = [sh, ...routes.filter(r => r !== sh)];
     }
@@ -780,6 +815,7 @@ async function addViaAlts(main, brg) {
       const shared = pts.filter(([x, y]) => { const P = proj(y, x); return mainP.some(Q => Math.abs(P.x - Q.x) < tol && Math.abs(P.y - Q.y) < tol); }).length / pts.length;
       const dupe = routes.some(o => Math.abs(o.distance - r.distance) < 80 && Math.abs(o.duration - r.duration) < 30);
       if (shared > 0.75 || dupe) continue;
+      if (ttKey() && main.ttDone) { await trafficTimes([r]); if (routes[0] !== mine) continue; }
       routes.push(r); drawAlts();
     } catch {}
   }
@@ -1798,6 +1834,11 @@ function applyPoiVis(fresh) {
 function setPoiMode(m) { poiMode = m; store.set('poiMode', m); applyPoiVis(); }
 document.querySelectorAll('#poiSeg button').forEach(b => b.onclick = () => setPoiMode(b.dataset.p));
 $('poiBtn').onclick = () => { setPoiMode(poiMode === 'all' ? 'few' : 'all'); toast(poiMode === 'all' ? 'ყველა სახელი ჩანს' : 'მხოლოდ მთავარი ადგილები'); };
+// Live traffic: TomTom key (free) pasted once, kept only on this device
+const trafUi = () => { const k = ttKey(); $('trafTg').classList.toggle('on', !!k && store.get('traffic', true)); $('ttKeyIn').value = store.get('ttKey', ''); $('ttState').textContent = k ? 'გასაღები ჩასმულია ✓' : 'გასაღები არ არის'; };
+$('trafTg').onclick = () => { if (!ttKey()) { toast('ჯერ ჩასვი TomTom-ის გასაღები ქვემოთ', 3000); $('ttKeyIn').focus(); return; } store.set('traffic', !store.get('traffic', true)); trafUi(); reStyle(); };
+$('ttKeyIn').onchange = () => { store.set('ttKey', $('ttKeyIn').value.replace(/\s+/g, '')); store.set('traffic', true); trafUi(); reStyle(); if (dest) calcRoute(false); };
+trafUi();
 $('houseTg').classList.toggle('on', store.get('houseNums', true));
 $('houseTg').onclick = () => { const on = !store.get('houseNums', true); store.set('houseNums', on); $('houseTg').classList.toggle('on', on); if (map.getLayer('gn-housenum')) map.setLayoutProperty('gn-housenum', 'visibility', on ? 'visible' : 'none'); };
 $('liteTg').classList.toggle('on', lite);
