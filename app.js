@@ -615,7 +615,7 @@ async function setDestination(lat, lng, name, addr = '', exact = false) {
     dest = { lat: e.lat, lng: e.lng, name, addr, orig }; destMarker.setLngLat([e.lng, e.lat]);
     toast(e.main ? 'მარშრუტი მთავარ შესასვლელამდე' : 'მარშრუტი შესასვლელამდე'); calcRoute(false);
   }).catch(() => {});
-  if (dragHint < 3 && !resumeNav) { dragHint++; store.set('dragHint', dragHint); setTimeout(() => toast('წითელი ნიშნული შეგიძლია გადაათრიო ზუსტ ადგილზე', 4000), 2600); }
+  if (dragHint < 3 && !resumeNav) { dragHint++; store.set('dragHint', dragHint); setTimeout(() => toast('ლურჯი ნიშნული შეგიძლია გადაათრიო ზუსტ შესასვლელზე, დავიმახსოვრებ', 4000), 2600); }
   $('dstName').textContent = name; $('dstAddr').textContent = addr;
   $('rDist').textContent = $('rTime').textContent = $('rEta').textContent = '…';
   $('dstBox').hidden = false; $('chgOnRoute').hidden = true; document.body.classList.add('route');
