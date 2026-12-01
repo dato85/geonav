@@ -192,7 +192,7 @@ async function getStyle(mode) {
   // Live traffic (TomTom, free key in settings): coloured lines over the roads, under buildings and our route
   if (ttKey() && store.get('traffic', true)) {
     src.sources.gnTraffic = { type: 'raster', tileSize: 256, minzoom: 9, maxzoom: 18, attribution: '© TomTom',
-      tiles: [`https://api.tomtom.com/traffic/map/4/tile/flow/${mode === 'day' ? 'relative0' : 'relative0-dark'}/{z}/{x}/{y}.png?tileSize=256&thickness=8&key=${encodeURIComponent(ttKey())}`] };
+      tiles: [`https://api.tomtom.com/traffic/map/4/tile/flow/${mode === 'day' ? 'relative0' : 'relative0-dark'}/{z}/{x}/{y}.png?tileSize=256&key=${encodeURIComponent(ttKey())}`] };
     layers.splice(lastNonSym + 1, 0, { id: 'gn-traffic', type: 'raster', source: 'gnTraffic', paint: { 'raster-opacity': 0.85 } });
   }
   src.layers = layers;
