@@ -28,7 +28,7 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 };
-const TT_KEY = 'E1Y7Lnh3HRMYJ6cH2Mw0lGhmBR001TUs'; // owner's free TomTom key (limit it to dato85.github.io in the TomTom dashboard)
+const TT_KEY = ''; // TomTom has no live traffic in Georgia: off (a key typed in settings still works)
 function ttKey() { return (store.get('ttKey', '') || TT_KEY).trim(); }
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function toast(msg, ms = 2500) {
@@ -109,7 +109,7 @@ $('fs').onclick = () => {
   else if (document.exitFullscreen) document.exitFullscreen();
 };
 const FC = (features = []) => ({ type: 'FeatureCollection', features });
-const SD = { route: FC(), conn: FC(), alts: FC(), altlbl: FC(), chg: FC(), cams: FC() }; // our data, re-added after each style change
+const SD = { jam: FC(), route: FC(), conn: FC(), alts: FC(), altlbl: FC(), chg: FC(), cams: FC() }; // our data, re-added after each style change
 function setSrc(id, fc) { SD[id] = fc; const s = map.getSource(id); if (s) s.setData(fc); }
 
 // Map styles: night = OpenFreeMap "dark", day = "liberty"; patched for Georgian names, crisp buildings, 3D buildings.
@@ -255,8 +255,12 @@ function addOurLayers() {
     paint: { 'line-color': '#2f7bff', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3, 18, 6], 'line-dasharray': [0.6, 1.6] } }, before);
   map.addLayer({ id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-gradient': routeGrad(shownFrac), 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4.5, 16, 8.5, 19, 16] } }, before);
+  map.addLayer({ id: 'jam-line', type: 'line', source: 'jam', layout: { 'line-cap': 'round', 'line-join': 'round' }, filter: ['>=', ['get', 'f'], jamFrom],
+    paint: { 'line-color': ['match', ['get', 'lv'], 2, '#ff2a2a', '#ff9800'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4.5, 16, 8.5, 19, 16] } }, before);
   map.addLayer({ id: 'route-ghost', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round', visibility: view === '3d' ? 'visible' : 'none' },
     paint: { 'line-gradient': routeGrad(shownFrac), 'line-opacity': 0.28, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4.5, 16, 8.5, 19, 16] } }, top);
+  map.addLayer({ id: 'jam-ghost', type: 'line', source: 'jam', layout: { 'line-cap': 'round', 'line-join': 'round', visibility: view === '3d' ? 'visible' : 'none' }, filter: ['>=', ['get', 'f'], jamFrom],
+    paint: { 'line-color': ['match', ['get', 'lv'], 2, '#ff2a2a', '#ff9800'], 'line-opacity': 0.4, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 4.5, 16, 8.5, 19, 16] } }, top);
   map.addLayer({ id: 'alt-lbl', type: 'symbol', source: 'altlbl',
     layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 15, 'text-allow-overlap': true },
     paint: { 'text-color': '#fff', 'text-halo-color': '#1f5fd6', 'text-halo-width': 4 } });
@@ -433,6 +437,8 @@ function onPos(p, sim) {
   $('spd').classList.toggle('over', over);
   if (navigating && kmh && lim && kmh > lim + 10 && Date.now() - lastSpeedWarn > 60000) { lastSpeedWarn = Date.now(); if (clips?.has(V.speeding) || kaVoice()) say(['speeding']); }
   showLimit();
+  learnSpeed(me);
+  if (navigating && Math.abs(doneFrac - jamFrom) > 0.01 && map.getLayer('jam-line')) { jamFrom = doneFrac; map.setFilter('jam-line', ['>=', ['get', 'f'], jamFrom]); if (map.getLayer('jam-ghost')) map.setFilter('jam-ghost', ['>=', ['get', 'f'], jamFrom]); } // passed slow parts disappear
   glideTo(me.lat, me.lng, heading, kmh);
   checkCameras();
   if (navigating) updateNav();
@@ -774,6 +780,66 @@ function brgAlong(coords, fromEnd) {
   const k = Math.cos(a.lat * Math.PI / 180), br = (Math.atan2((b.lng - a.lng) * k, b.lat - a.lat) * 180 / Math.PI + 360) % 360;
   return fromEnd ? (br + 180) % 360 : br;
 }
+/* ---------- Own traffic: the car learns how fast you really get through each street (by hour, workday/weekend) ---------- */
+// ~65 m cells × 8 directions × hour of day. Each pass through a cell stores the real average speed there (stops at lights and jams count).
+const SPD = store.get('spd', {}); let spdSave = 0, cellIn = null, jamFrom = 0;
+const cellOf = (lat, lng) => Math.round(lat / 0.0006) + ':' + Math.round(lng / 0.0008);
+const dirOf = h => Math.round((((h % 360) + 360) % 360) / 45) % 8;
+const dayT = d => (d.getDay() === 0 || d.getDay() === 6 ? 'w' : 'd');
+function learnSpeed(p) {
+  if (demo || !p || (p.acc || 0) > 30) return;
+  const key = cellOf(p.lat, p.lng), now = Date.now();
+  if (!cellIn) { cellIn = { key, t: now, lat: p.lat, lng: p.lng }; return; }
+  if (key === cellIn.key) return;
+  const dt = (now - cellIn.t) / 1000, d = dist(cellIn, p);
+  if (dt > 1 && dt < 900 && d > 25 && d < 400) {
+    const v = d / dt * 3.6; if (v < 140) {
+      const k = cellIn.key + '|' + dirOf(brg(cellIn, p)) + '|' + dayT(new Date()) + new Date().getHours(), e = SPD[k];
+      if (e) { const n = Math.min(e[1], 12); e[0] = Math.round((e[0] * n + v) / (n + 1) * 10) / 10; e[1] = Math.min(e[1] + 1, 99); }
+      else if (Object.keys(SPD).length < 40000) SPD[k] = [Math.round(v * 10) / 10, 1];
+      if (now - spdSave > 30000) { spdSave = now; store.set('spd', SPD); }
+    }
+  }
+  cellIn = { key, t: now, lat: p.lat, lng: p.lng };
+}
+function brg(a, b) { const k = Math.cos(a.lat * Math.PI / 180); return (Math.atan2((b.lng - a.lng) * k, b.lat - a.lat) * 180 / Math.PI + 360) % 360; }
+function learnedV(lat, lng, dir, d) { // km/h usually driven here at this time (this hour, ±1 h a little less), or null
+  const c = cellOf(lat, lng), t = dayT(d), h = d.getHours(); let sw = 0, sv = 0;
+  for (const [dh, w] of [[0, 1], [-1, 0.5], [1, 0.5]]) {
+    for (const dd of [dir, (dir + 1) % 8, (dir + 7) % 8]) { const e = SPD[c + '|' + dd + '|' + t + ((h + dh + 24) % 24)]; if (e) { const ww = w * Math.min(e[1], 6) * (dd === dir ? 1 : 0.4); sw += ww; sv += ww / Math.max(e[0], 2); } }
+  }
+  return sw >= 1 ? sw / sv : null; // harmonic mean: right for averaging times
+}
+const rushHour = d => { const m = d.getHours() * 60 + d.getMinutes(), wd = d.getDay() > 0 && d.getDay() < 6; return wd && ((m >= 480 && m <= 630) || (m >= 1050 && m <= 1230)); };
+function ownTraffic(r) { // re-time each step with what you have learned (or a rush-hour margin in town), and mark slow parts
+  if (r.own) return r; r.own = true;
+  const d0 = new Date(), rush = rushHour(d0), jams = [], all = r.geometry.coordinates;
+  let tot = 0; for (let i = 1; i < all.length; i++) tot += dist({ lat: all[i - 1][1], lng: all[i - 1][0] }, { lat: all[i][1], lng: all[i][0] });
+  let along = 0, run = null, durAll = 0;
+  for (const st of r.legs[0].steps) {
+    const c = st.geometry && st.geometry.coordinates; if (!c || c.length < 2 || !(st.distance > 0) || !(st.duration > 0)) { durAll += st.duration || 0; continue; }
+    const vf = st.distance / st.duration * 3.6; let tNew = 0;
+    for (let i = 1; i < c.length; i++) {
+      const a = { lat: c[i - 1][1], lng: c[i - 1][0] }, b = { lat: c[i][1], lng: c[i][0] }, L = dist(a, b); if (L < 0.5) continue;
+      const n = Math.max(1, Math.round(L / 40)), dr = dirOf(brg(a, b));
+      for (let k = 0; k < n; k++) {
+        const f = (k + 0.5) / n, p = { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f }, seg = L / n;
+        const v = learnedV(p.lat, p.lng, dr, d0);
+        let vu = v ? Math.max(Math.min(v, vf * 1.25), 3) : vf; // learned speed, never wildly faster than the map's
+        if (!v && rush && inTown(p)) vu = vf / 1.3;               // nothing learned yet: rush hour in town is ~30% slower
+        tNew += seg / (vu / 3.6); along += seg;
+        const lv = v && (v < 12 || v < vf * 0.35) ? 2 : v && v < vf * 0.6 ? 1 : 0;
+        if (lv) { if (run && run.lv === lv) run.c.push([p.lng, p.lat]); else { if (run) jams.push(run); run = { lv, c: [[p.lng, p.lat]] }; } run.f = tot ? along / tot : 0; }
+        else if (run) { jams.push(run); run = null; }
+      }
+    }
+    st.duration = tNew; durAll += tNew;
+  }
+  if (run) jams.push(run);
+  r.durBase = r.duration; r.duration = durAll;
+  r.jams = jams.filter(j => j.c.length >= 2).map(j => ({ type: 'Feature', properties: { lv: j.lv, f: j.f }, geometry: { type: 'LineString', coordinates: j.c } }));
+  return r;
+}
 function fixTurns(r) {
   r.legs.forEach(l => l.steps.forEach((st, i) => {
     const m = st.maneuver; if (!/^(turn|new name|continue|end of road|merge|notification)$/.test(m.type) || i === 0) return;
@@ -783,7 +849,7 @@ function fixTurns(r) {
     m.modifier = a < (m.type === 'turn' ? 12 : 22) ? 'straight' : a < 50 ? 'slight ' + side : a < 135 ? side : a < 165 ? 'sharp ' + side : 'uturn';
     if (m.modifier === 'uturn' && m.type !== 'continue' && m.type !== 'turn') m.modifier = 'sharp ' + side;
   }));
-  return r;
+  return ownTraffic(r);
 }
 // Extra alternatives: route through a point to the left / right of the main route, keep the ones that are really different
 function mergeLegs(r) {
@@ -838,6 +904,7 @@ function selectRoute(idx, fit) {
   route = routes[idx]; anim.lastAlong = null; anim.pred = null; stepIdx = 0; lastSeg = 0; offLine = false; voice.played.clear(); doneFrac = 0; setDone(0); anim.fFrom = anim.fTo = 0;
   drawAlts();
   setSrc('route', FC([{ type: 'Feature', properties: {}, geometry: route.geometry }]));
+  jamFrom = 0; for (const id of ['jam-line', 'jam-ghost']) if (map.getLayer(id)) map.setFilter(id, ['>=', ['get', 'f'], 0]); setSrc('jam', FC(route.jams || []));
   // The car route ends on the nearest drivable road; a dotted line shows the last bit to your pin (yard, private lane…)
   const end = route.geometry.coordinates[route.geometry.coordinates.length - 1];
   const gap = dest ? dist({ lat: end[1], lng: end[0] }, dest) : 0;
@@ -866,7 +933,7 @@ function fitRoute() {
 function clearAll() {
   stopNav();
   route = dest = null; routes = [];
-  setSrc('route', FC()); setSrc('conn', FC()); setSrc('alts', FC()); setSrc('altlbl', FC());
+  setSrc('route', FC()); setSrc('jam', FC()); setSrc('conn', FC()); setSrc('alts', FC()); setSrc('altlbl', FC());
   destMarker && destMarker.remove(); destMarker = null; viaMarkers.forEach(m => m.remove()); viaMarkers = [];
   $('dstBox').hidden = true; $('q').value = ''; document.body.classList.remove('route');
   wxRoute = null; wxRouteKey = ''; wxBadge();
@@ -1693,6 +1760,7 @@ function applyBldVis() { // 3D: solid buildings only (flat footprints off, no fl
   if (!map.getLayer('bld-3d')) return;
   map.setLayoutProperty('bld-3d', 'visibility', view === '3d' ? 'visible' : 'none');
   if (map.getLayer('route-ghost')) map.setLayoutProperty('route-ghost', 'visibility', view === '3d' ? 'visible' : 'none');
+  if (map.getLayer('jam-ghost')) map.setLayoutProperty('jam-ghost', 'visibility', view === '3d' ? 'visible' : 'none');
   for (const id of ['building', 'bld-line']) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', view === '3d' ? 'none' : 'visible');
 }
 function applyPitch() {
@@ -1834,11 +1902,6 @@ function applyPoiVis(fresh) {
 function setPoiMode(m) { poiMode = m; store.set('poiMode', m); applyPoiVis(); }
 document.querySelectorAll('#poiSeg button').forEach(b => b.onclick = () => setPoiMode(b.dataset.p));
 $('poiBtn').onclick = () => { setPoiMode(poiMode === 'all' ? 'few' : 'all'); toast(poiMode === 'all' ? 'ყველა სახელი ჩანს' : 'მხოლოდ მთავარი ადგილები'); };
-// Live traffic: TomTom key (free) pasted once, kept only on this device
-const trafUi = () => { const k = ttKey(); $('trafTg').classList.toggle('on', !!k && store.get('traffic2', false)); $('ttKeyIn').value = store.get('ttKey', ''); $('ttState').textContent = k ? 'გასაღები ჩასმულია ✓' : 'გასაღები არ არის'; };
-$('trafTg').onclick = () => { if (!ttKey()) { toast('ჯერ ჩასვი TomTom-ის გასაღები ქვემოთ', 3000); $('ttKeyIn').focus(); return; } store.set('traffic2', !store.get('traffic2', false)); trafUi(); reStyle(); };
-$('ttKeyIn').onchange = () => { store.set('ttKey', $('ttKeyIn').value.replace(/\s+/g, '')); store.set('traffic2', true); trafUi(); reStyle(); if (dest) calcRoute(false); };
-trafUi();
 $('houseTg').classList.toggle('on', store.get('houseNums', true));
 $('houseTg').onclick = () => { const on = !store.get('houseNums', true); store.set('houseNums', on); $('houseTg').classList.toggle('on', on); if (map.getLayer('gn-housenum')) map.setLayoutProperty('gn-housenum', 'visibility', on ? 'visible' : 'none'); };
 $('liteTg').classList.toggle('on', lite);
