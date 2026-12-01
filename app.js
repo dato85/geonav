@@ -536,8 +536,13 @@ map.on('click', async e => {
       el2.innerHTML = `<div class="tc-name"></div><button class="btn on tc-go tc-via">🛣 ამ გზით წასვლა</button>${(dest.via || []).length ? '<button class="btn tc-go tc-clr">გზების გასუფთავება</button>' : ''}${navigating ? '' : '<button class="btn tc-go tc-here">📍 აქ წასვლა</button>'}`;
       el2.querySelector('.tc-name').textContent = rn;
       const at2 = e.lngLat; openPop(at2, el2);
-      el2.querySelector('.tc-via').onclick = () => { closePop(); dest.via = [...(dest.via || []), { lat: at2.lat, lng: at2.lng }].slice(-3); drawVias(); toast('მარშრუტი ამ გზით გადაეწყობა', 2500); calcRoute(false, navigating); };
-      const c = el2.querySelector('.tc-clr'); if (c) c.onclick = () => { closePop(); dest.via = []; drawVias(); calcRoute(false, navigating); };
+      el2.querySelector('.tc-via').onclick = () => {
+        closePop(); const v = { lat: +at2.lat.toFixed(6), lng: +at2.lng.toFixed(6) }; dest.via = [...(dest.via || []), v].slice(-3); drawVias();
+        const o = dest.orig || dest, near = dist(v, dest) < 600; // a street right by the destination = how you like to arrive there: remember it
+        if (near) { const ap = store.get('destApproach', []).filter(a => dist(a.from, o) > 80); ap.unshift({ from: { lat: +o.lat.toFixed(6), lng: +o.lng.toFixed(6) }, via: v }); store.set('destApproach', ap.slice(0, 50)); }
+        toast(near ? 'დავიმახსოვრე: ამ ადგილზე ყოველთვის ამ გზით მიგიყვან' : 'მარშრუტი ამ გზით გადაეწყობა', 3000); calcRoute(false, navigating);
+      };
+      const c = el2.querySelector('.tc-clr'); if (c) c.onclick = () => { closePop(); dest.via = []; const o = dest.orig || dest; store.set('destApproach', store.get('destApproach', []).filter(a => dist(a.from, o) > 80)); drawVias(); calcRoute(false, navigating); };
       const h = el2.querySelector('.tc-here'); if (h) h.onclick = () => { closePop(); setDestination(at2.lat, at2.lng, rn, '', true); };
       return;
     }
@@ -616,7 +621,8 @@ async function setDestination(lat, lng, name, addr = '', exact = false) {
   const orig = { lat, lng };
   const fix = store.get('destFix', []).find(f => dist(f.from, orig) < 80); // you moved the pin here before: use your entrance
   if (fix) { lat = fix.to.lat; lng = fix.to.lng; exact = true; setTimeout(() => toast('შენი შენახული მისასვლელი', 3000), 800); }
-  dest = { lat, lng, name, addr, orig, fixed: !!fix }; drawVias();
+  const appr = store.get('destApproach', []).find(a => dist(a.from, orig) < 80); // your usual way in
+  dest = { lat, lng, name, addr, orig, fixed: !!fix, via: appr ? [appr.via] : [] }; drawVias();
   closePop();
   if (!destMarker) {
     const el = document.createElement('div'); el.className = 'dest'; // a slim pin: blue like the route, white dot, tip on the exact spot
