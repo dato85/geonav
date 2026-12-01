@@ -247,7 +247,7 @@ function addOurLayers() {
   map.addLayer({ id: 'cams', type: 'symbol', source: 'cams',
     layout: { 'icon-image': ['case', ['get', 'user'], 'cam-user', 'cam-osm'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.45, 13, 0.7, 17, 0.95],
       'icon-allow-overlap': true, 'icon-ignore-placement': true } });
-  applyMapB(); applyPoiVis(); applyBldVis();
+  applyMapB(); applyPoiVis(true); applyBldVis();
 }
 function dist(a, b) { // metres, haversine
   const R = 6371000, r = Math.PI / 180;
@@ -1670,16 +1670,45 @@ function stopDemo() {
 $('demoBtn').onclick = () => demo ? stopDemo() : startDemo();
 
 /* ---------- Shops, brands, fuel (labels come with the map; this only shows/hides them) ---------- */
-let poisOn = !lite && store.get('poisOn', true);
-function applyPoiVis() {
-  const st = map.getStyle(); if (!st || !st.layers) return;
-  for (const l of st.layers) if (/^poi_/.test(l.id)) map.setLayoutProperty(l.id, 'visibility', poisOn ? 'visible' : 'none');
+// all = every label; few = only useful places (malls, police, hospitals, fuel, stations…); off = none
+let poiMode = lite ? 'off' : store.get('poiMode', store.get('poisOn', true) === false ? 'off' : 'few');
+const POI_FEW = ['any',
+  ['match', ['get', 'class'], ['hospital', 'police', 'fuel', 'town_hall', 'railway', 'stadium', 'fire_station', 'college', 'attraction'], true, false],
+  ['match', ['get', 'subclass'], ['mall', 'department_store', 'charging_station', 'marketplace', 'hospital', 'police', 'fuel', 'station'], true, false]];
+function toExpr(f) { // old-style style filter → expression, so it can be combined with ours
+  if (!Array.isArray(f)) return f;
+  const [op, ...a] = f;
+  if (op === 'all' || op === 'any') return [op, ...a.map(toExpr)];
+  if (op === 'none') return ['!', ['any', ...a.map(toExpr)]];
+  if (typeof a[0] !== 'string') return f; // already an expression
+  const k = a[0], g = k === '$type' ? ['geometry-type'] : k === '$id' ? ['id'] : ['get', k];
+  if (/^(==|!=|<|<=|>|>=)$/.test(op)) return [op, g, a[1]];
+  if (op === 'in') return ['match', g, a.slice(1), true, false];
+  if (op === '!in') return ['match', g, a.slice(1), false, true];
+  if (op === 'has') return ['has', k];
+  if (op === '!has') return ['!', ['has', k]];
+  return f;
 }
-$('poiTg').classList.toggle('on', poisOn);
+const poiOrig = new Map(); // the style's own filter of each label layer (taken when the style loads)
+function applyPoiVis(fresh) {
+  const st = map.getStyle(); if (!st || !st.layers) return;
+  if (fresh) poiOrig.clear();
+  for (const l of st.layers) if (/^poi_/.test(l.id)) {
+    map.setLayoutProperty(l.id, 'visibility', poiMode === 'off' ? 'none' : 'visible');
+    if (/^poi_transit/.test(l.id)) continue;
+    if (!poiOrig.has(l.id)) poiOrig.set(l.id, map.getFilter(l.id) || null);
+    const o = poiOrig.get(l.id);
+    try { map.setFilter(l.id, poiMode === 'few' ? (o ? ['all', toExpr(o), POI_FEW] : POI_FEW) : o); } catch { map.setLayoutProperty(l.id, 'visibility', poiMode === 'off' ? 'none' : 'visible'); }
+  }
+  $('poiBtn').classList.toggle('on', poiMode === 'all');
+  document.querySelectorAll('#poiSeg button').forEach(b => b.classList.toggle('on', b.dataset.p === poiMode));
+}
+function setPoiMode(m) { poiMode = m; store.set('poiMode', m); applyPoiVis(); }
+document.querySelectorAll('#poiSeg button').forEach(b => b.onclick = () => setPoiMode(b.dataset.p));
+$('poiBtn').onclick = () => { setPoiMode(poiMode === 'all' ? 'few' : 'all'); toast(poiMode === 'all' ? 'ყველა სახელი ჩანს' : 'მხოლოდ მთავარი ადგილები'); };
 $('liteTg').classList.toggle('on', lite);
 $('liteTg').onclick = () => { store.set('lite', !lite); location.reload(); };
 if (lite) $('view3d').hidden = true;
-$('poiTg').onclick = () => { poisOn = !poisOn; store.set('poisOn', poisOn); $('poiTg').classList.toggle('on', poisOn); applyPoiVis(); };
 /* ---------- Saved places: Home / Work ---------- */
 const PL = { home: { btn: 'plHome', info: 'homeInfo', name: 'სახლი' }, work: { btn: 'plWork', info: 'workInfo', name: 'სამსახური' } };
 function drawPlaces() {

@@ -56,6 +56,7 @@
   <button class="btn rnd txt" id="view3d" title="2D / 3D">3D</button>
   <button class="btn rnd" id="zoomIn"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
   <button class="btn rnd" id="zoomOut"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+  <button class="btn rnd" id="poiBtn" title="ადგილების სახელები: ყველა / მხოლოდ მთავარი"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></button>
   <button class="btn rnd" id="chgBtn" title="ახლო დამტენები"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></button>
   <button class="btn rnd" id="camBtn" title="კამერის დამატება ჩემს ადგილას"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="2" y="7" width="15" height="11" rx="2"/><path d="M17 11l5-3v9l-5-3"/><circle cx="9.5" cy="12.5" r="2.5"/></svg></button>
   <button class="btn rnd" id="gear" title="პარამეტრები"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
@@ -103,7 +104,7 @@
     <div class="srow"><span class="pinfo"><b>სამსახური</b><small id="workInfo">არ არის შენახული</small></span><button class="btn small end" id="clearWork">წაშლა</button></div>
   </div>
   <div class="sgroup">
-    <div class="srow"><span>მაღაზიები, ბრენდები, ბენზინგასამართები</span><button class="tg" id="poiTg"></button></div>
+    <div class="srow col"><span>ადგილების სახელები რუკაზე (კაფეები, მაღაზიები…)</span><div class="seg" id="poiSeg"><button data-p="all">ყველა</button><button data-p="few">მხოლოდ მთავარი</button><button data-p="off">გამორთული</button></div></div>
     <div class="srow"><span>მსუბუქი რეჟიმი (ნაკლები მეხსიერება, 3D-ის გარეშე)</span><button class="tg" id="liteTg"></button></div>
     <div class="srow"><span>დამტენები რუკაზე</span><button class="tg" id="toggleChargers"></button></div>
     <div class="srow"><span>სიჩქარის კამერები</span><button class="tg" id="toggleCams"></button></div>
@@ -148,6 +149,6 @@
 <div id="toast" hidden></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js" crossorigin=""></script>
-<script src="gate.js?v=42"></script>
+<script src="gate.js?v=43"></script>
 </body>
 </html>
