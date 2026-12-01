@@ -20,17 +20,22 @@ window.GeoLink = (() => {
   function newPair() { return { id: easy(10), key: b64u.enc(rnd(16)), otk: easy(16) }; }
   async function keyOf(k) { return crypto.subtle.importKey('raw', b64u.dec(k), 'AES-GCM', false, ['encrypt', 'decrypt']); }
 
+  const ALL = new Set(); // when the network comes back or the screen wakes up, reconnect right away instead of waiting out the back-off
+  const wake = () => ALL.forEach(c => c.now());
+  window.addEventListener('online', wake); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
   class Conn {
-    constructor(url, topic, onMsg, onState) { Object.assign(this, { url, topic, onMsg, onState, up: false, wait: 1000, closed: false }); this.open(); }
+    constructor(url, topic, onMsg, onState) { Object.assign(this, { url, topic, onMsg, onState, up: false, wait: 1000, closed: false, rx: 0 }); ALL.add(this); this.open(); }
     open() {
       if (this.closed) return;
       let ws; try { ws = new WebSocket(this.url, 'mqtt'); } catch { return this.retry(); }
       this.ws = ws; ws.binaryType = 'arraybuffer'; let buf = new Uint8Array(0);
+      clearTimeout(this.ct); this.ct = setTimeout(() => this.kick(ws), 10000); // a socket stuck "connecting" (car just woke up, weak signal): try again
       ws.onopen = () => {
         const body = [...str('MQTT'), 4, 0x02, 0, 30, ...str('gn' + b64u.enc(rnd(6)))];
         ws.send(pkt(0x10, Uint8Array.from(body)));
       };
       ws.onmessage = e => {
+        this.rx = Date.now();
         const add = new Uint8Array(e.data), nb = new Uint8Array(buf.length + add.length); nb.set(buf); nb.set(add, buf.length); buf = nb;
         for (;;) { // split the stream into MQTT packets
           if (buf.length < 2) break;
@@ -42,14 +47,16 @@ window.GeoLink = (() => {
       };
       ws.onclose = ws.onerror = () => { if (this.ws !== ws) return; this.ws = null; clearInterval(this.ping); if (this.up) { this.up = false; this.onState(); } this.retry(); };
     }
-    retry() { if (this.closed) return; clearTimeout(this.rt); this.rt = setTimeout(() => this.open(), this.wait); this.wait = Math.min(this.wait * 2, 30000); }
+    retry() { if (this.closed) return; clearTimeout(this.rt); this.rt = setTimeout(() => this.open(), this.wait); this.wait = Math.min(this.wait * 2, 8000); }
+    kick(ws) { if (this.ws !== ws || this.closed) return; if (this.up && Date.now() - this.rx < 70000) return; this.ws = null; clearInterval(this.ping); try { ws.close(); } catch {} if (this.up) { this.up = false; this.onState(); } this.retry(); }
+    now() { if (this.closed || this.up) return; clearTimeout(this.rt); this.wait = 1000; if (!this.ws) this.open(); }
     handle(h, b) {
       const t = h >> 4;
       if (t === 2) { // CONNACK
         if (b[1] !== 0) return;
         this.up = true; this.wait = 1000; this.onState();
         if (this.onMsg) this.ws.send(pkt(0x82, Uint8Array.from([0, 1, ...str(this.topic), 0])));
-        clearInterval(this.ping); this.ping = setInterval(() => { try { this.ws && this.ws.send(Uint8Array.from([0xC0, 0])); } catch {} }, 20000);
+        clearInterval(this.ping); this.rx = Date.now(); this.ping = setInterval(() => { try { this.ws && this.ws.send(Uint8Array.from([0xC0, 0])); } catch {} if (Date.now() - this.rx > 70000) this.kick(this.ws); }, 20000);
       } else if (t === 9) { // SUBACK: 0x80 = the broker refused the subscription
         this.subOk = b[2] !== 0x80; this.onState();
       } else if (t === 3 && this.onMsg) { // PUBLISH
@@ -59,7 +66,7 @@ window.GeoLink = (() => {
       }
     }
     send(payload, retain) { if (!this.up || !this.ws) return false; try { this.ws.send(pkt(retain ? 0x31 : 0x30, Uint8Array.from([...str(this.topic), ...payload]))); return true; } catch { return false; } }
-    close() { this.closed = true; clearInterval(this.ping); clearTimeout(this.rt); try { this.ws && this.ws.close(); } catch {} }
+    close() { this.closed = true; ALL.delete(this); clearInterval(this.ping); clearTimeout(this.rt); clearTimeout(this.ct); try { this.ws && this.ws.close(); } catch {} }
   }
 
   // Phone side: send({lat,lng,...}) to every connected broker
