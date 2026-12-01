@@ -254,9 +254,16 @@ if (pair) {
     sT = setTimeout(() => search(q), 350);
   });
   $('dq').addEventListener('keydown', e => { if (e.key === 'Enter') { const q = $('dq').value.trim(); clearTimeout(sT); fromText(q).then(ok => { if (!ok && q) search(q); }); $('dq').blur(); } });
+  $('dq').addEventListener('paste', () => setTimeout(async () => { const q = $('dq').value.trim(); if (!q) return; clearTimeout(sT); if (await fromText(q)) autoSend(); else search(q); }, 50)); // pasted a link: find it and send it
   $('paste').onclick = async () => {
     let t = '';
-    try { t = await navigator.clipboard.readText(); } catch { $('dMsg').textContent = 'ბმული ველში ჩასვი: ხანგრძლივად დააჭირე → Paste'; $('dq').focus(); return; }
+    try { t = await navigator.clipboard.readText(); } catch {}
+    if (!t.trim() && navigator.clipboard.read) try { // iPhone: a place shared from a maps app can sit in the clipboard as a link or rich text only
+      for (const it of await navigator.clipboard.read()) for (const ty of ['text/plain', 'text/uri-list', 'text/html']) if (!t.trim() && it.types.includes(ty)) {
+        t = await (await it.getType(ty)).text(); if (ty === 'text/html') { const d = document.createElement('div'); d.innerHTML = t; t = (d.innerText || '') + ' ' + [...d.querySelectorAll('a[href]')].map(a => a.href).join(' '); }
+      }
+    } catch {}
+    if (!t.trim()) { $('dMsg').textContent = 'ვერ ჩავსვი. ველს თითი დიდხანს დააჭირე → Paste (ჩასმა).'; $('dq').focus(); return; }
     $('dq').value = t; if (!(await fromText(t))) { if (t.trim()) search(t.trim()); else $('dMsg').textContent = 'ბუფერი ცარიელია'; }
   };
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
