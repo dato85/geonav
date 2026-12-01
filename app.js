@@ -87,7 +87,7 @@ const map = new maplibregl.Map({
 });
 window.gnMap = map; // for debugging
 window.gnPos = (lat, lng, speed, hdg, acc = 5) => onPos({ coords: { latitude: lat, longitude: lng, speed, heading: hdg, accuracy: acc } }, true); // testing hook
-window.gnDest = (...a) => setDestination(...a); window.gnNav = () => ({ offLine, me, route, routing }); // testing hooks
+window.gnDest = (...a) => setDestination(...a); window.gnNav = () => ({ offLine, me, route, routing, mk: meMarker && meMarker.getLngLat(), done: shownFrac }); // testing hooks
 map.keyboard.disableRotation(); // touch: drag, pinch-zoom, two-finger rotate and tilt all work
 let lvT = 0;
 map.on('moveend', () => { clearTimeout(lvT); lvT = setTimeout(() => { const c = map.getCenter(); store.set('lastView2', { lat: c.lat, lng: c.lng, z: Math.round(map.getZoom()) }); }, 2000); });
@@ -309,6 +309,9 @@ function glideTo(lat, lng, h, kmh) {
   anim.dur = Math.min(1300, Math.max(200, now - anim.lastFix || 1000)); anim.lastFix = now;
   anim.from = anim.cur || { lat, lng, h }; anim.to = { lat, lng, h, kmh }; anim.t0 = now;
   anim.fFrom = shownFrac; anim.fTo = navigating ? doneFrac : 0;
+  // On the blue line: between GPS fixes keep moving along the route at your speed (dead reckoning), so the arrow and the grey part don't lag
+  if (navigating && route && !offLine && me && (me.speed || 0) > 2) { routePts(); const tot = projCache.cum[projCache.cum.length - 1] || 1; anim.pred = { along: doneFrac * tot, t: now, v: me.speed / pxToM(lat), tot }; }
+  else { anim.pred = null; anim.lastAlong = null; }
   if (!followedOnce && follow) {
     followedOnce = true;
     map.jumpTo({ center: [lng, lat], zoom: navigating ? navZoom(kmh) : Math.max(map.getZoom(), 15.5), pitch: pitchTarget, bearing: headingUp && navigating ? h : map.getBearing() });
@@ -320,10 +323,25 @@ function frame(now) {
   if (now - anim.lastFrame < 30) { anim.raf = requestAnimationFrame(frame); return; } // ~30 fps is plenty, saves the car's CPU
   anim.lastFrame = now;
   const k = Math.min(1, (now - anim.t0) / anim.dur), f = anim.from, t = anim.to;
-  const c = anim.cur = { lat: f.lat + (t.lat - f.lat) * k, lng: f.lng + (t.lng - f.lng) * k, h: lerpAng(f.h, t.h, k) };
+  let c, more = k < 1;
+  const pr = anim.pred, pts = pr && projCache.r === route ? projCache.pts : null;
+  if (pts && pts.length > 1) { // predicted point on the route, the marker eases towards it (smooth correction at each new fix)
+    const dt = Math.min(1.6, (now - pr.t) / 1000), cum = projCache.cum;
+    let along = Math.min(pr.tot, pr.along + pr.v * 0.92 * dt);
+    if (anim.lastAlong != null && anim.lastAlong > along && (anim.lastAlong - along) * pxToM(t.lat) < 30) along = anim.lastAlong; // never slide backwards on small corrections
+    anim.lastAlong = along;
+    let lo = 1, hi = cum.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] < along) lo = m + 1; else hi = m; }
+    const A = pts[lo - 1], B = pts[lo], segL = cum[lo] - cum[lo - 1] || 1, q = Math.max(0, Math.min(1, (along - cum[lo - 1]) / segL));
+    const ll = unproj({ x: A.x + (B.x - A.x) * q, y: A.y + (B.y - A.y) * q }), hb = bearing(unproj(A), unproj(B));
+    const prv = anim.cur || { lat: ll.lat, lng: ll.lng, h: hb }, a = 0.35;
+    c = anim.cur = { lat: prv.lat + (ll.lat - prv.lat) * a, lng: prv.lng + (ll.lng - prv.lng) * a, h: lerpAng(prv.h, hb, 0.25) };
+    if (now - anim.lastGrad > 90) { anim.lastGrad = now; setDone(along / pr.tot); }
+    more = dt < 1.6;
+  } else {
+    c = anim.cur = { lat: f.lat + (t.lat - f.lat) * k, lng: f.lng + (t.lng - f.lng) * k, h: lerpAng(f.h, t.h, k) };
+    if (anim.fTo !== shownFrac && (now - anim.lastGrad > 150 || k === 1)) { anim.lastGrad = now; setDone(anim.fFrom + (anim.fTo - anim.fFrom) * k); }
+  }
   meMarker.setLngLat([c.lng, c.lat]).setRotation(c.h);
-  if (anim.fTo !== shownFrac && (now - anim.lastGrad > 150 || k === 1)) { anim.lastGrad = now; setDone(anim.fFrom + (anim.fTo - anim.fFrom) * k); }
-  let more = k < 1;
   if (follow && !userTouch) {
     const o = { center: [c.lng, c.lat] };
     if (headingUp && (t.kmh == null || t.kmh > 5)) { // ease the map's turn; ignore tiny wobbles
@@ -691,7 +709,7 @@ function drawAlts() {
   $('alts').querySelectorAll('button').forEach(b => b.onclick = () => selectRoute(+b.dataset.k, false));
 }
 function selectRoute(idx, fit) {
-  route = routes[idx]; stepIdx = 0; lastSeg = 0; offLine = false; voice.played.clear(); doneFrac = 0; setDone(0); anim.fFrom = anim.fTo = 0;
+  route = routes[idx]; anim.lastAlong = null; anim.pred = null; stepIdx = 0; lastSeg = 0; offLine = false; voice.played.clear(); doneFrac = 0; setDone(0); anim.fFrom = anim.fTo = 0;
   drawAlts();
   setSrc('route', FC([{ type: 'Feature', properties: {}, geometry: route.geometry }]));
   // The car route ends on the nearest drivable road; a dotted line shows the last bit to your pin (yard, private lane…)
