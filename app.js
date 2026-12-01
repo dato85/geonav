@@ -589,7 +589,7 @@ $('q').addEventListener('focus', showRecent);
 $('q').addEventListener('click', showRecent);
 async function setDestination(lat, lng, name, addr = '', exact = false) {
   if (!resumeNav) addRecent(lat, lng, name, addr);
-  dest = { lat, lng, name };
+  dest = { lat, lng, name, addr };
   closePop();
   if (!destMarker) {
     const el = document.createElement('div'); el.className = 'dest'; // a slim pin: blue like the route, white dot, tip on the exact spot
@@ -597,13 +597,13 @@ async function setDestination(lat, lng, name, addr = '', exact = false) {
     destMarker = new maplibregl.Marker({ element: el, draggable: true, anchor: 'bottom' }).setLngLat([lng, lat]).addTo(map);
     destMarker.on('dragend', () => { // fine-tune the destination by dragging the pin
       if (!dest) return; const ll = destMarker.getLngLat();
-      dest = { lat: ll.lat, lng: ll.lng, name: dest.name }; calcRoute(false);
+      dest = { lat: ll.lat, lng: ll.lng, name: dest.name, addr: dest.addr }; calcRoute(false);
     });
   } else destMarker.setLngLat([lng, lat]);
   const tok = ++destTok;
   if (!exact) findEntrance(lat, lng).then(e => { // in the background: if the building has a mapped entrance, re-route to the door
     if (!e || tok !== destTok || !me || dist(e, { lat, lng }) < 20) return;
-    dest = { lat: e.lat, lng: e.lng, name }; destMarker.setLngLat([e.lng, e.lat]);
+    dest = { lat: e.lat, lng: e.lng, name, addr }; destMarker.setLngLat([e.lng, e.lat]);
     toast(e.main ? 'მარშრუტი მთავარ შესასვლელამდე' : 'მარშრუტი შესასვლელამდე'); calcRoute(false);
   }).catch(() => {});
   if (dragHint < 3 && !resumeNav) { dragHint++; store.set('dragHint', dragHint); setTimeout(() => toast('წითელი ნიშნული შეგიძლია გადაათრიო ზუსტ ადგილზე', 4000), 2600); }
@@ -617,6 +617,27 @@ function waitForGps() {
   const iv = setInterval(() => { if (!dest) clearInterval(iv); else if (me) { clearInterval(iv); calcRoute(true); } }, 1000);
 }
 let routes = [];
+// Where the car should stop for this pin: on the street of the address (the front), not on whatever lane is nearest (often the back yard)
+const STREET_HW = 'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link';
+const stem = t => (t || '').toLowerCase().replace(/ქუჩა|გამზირი|ჩიხი|შესახვევი|ხეივანი|სანაპირო|street|st\.|avenue|ave\.|lane|улица|ул\.|проспект/g, ' ').replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(w => w.length > 2 && !/^\d/.test(w));
+async function destTarget(d) {
+  if (d.tgtFor === d.lat + ',' + d.lng) return d.tgt;
+  d.tgtFor = d.lat + ',' + d.lng; d.tgt = null;
+  try {
+    const js = await Promise.race([overpassPost(`[out:json][timeout:8];(way(around:90,${d.lat.toFixed(6)},${d.lng.toFixed(6)})["highway"~"^(${STREET_HW})$"];way(around:40,${d.lat.toFixed(6)},${d.lng.toFixed(6)})["building"]["addr:street"];);out tags geom;`), new Promise((_, rj) => setTimeout(() => rj(0), 3500))]);
+    const bld = js.elements.find(w => w.tags && w.tags.building && w.tags['addr:street']);
+    const want = new Set([...stem(d.addr), ...stem(d.name), ...stem(bld && bld.tags['addr:street'])]);
+    const P = proj(d.lat, d.lng), m = pxToM(d.lat); let best = Infinity, bp = null;
+    for (const w of js.elements) {
+      if (!w.tags || !w.tags.highway || !w.geometry) continue;
+      const g = w.geometry.map(q => proj(q.lat, q.lon)), nm = stem([w.tags.name, w.tags['name:ka'], w.tags['name:en'], w.tags['name:ru']].join(' '));
+      const match = nm.some(x => [...want].some(y => x.startsWith(y.slice(0, 5)) || y.startsWith(x.slice(0, 5))));
+      for (let i = 1; i < g.length; i++) { const c = closestOnSeg(P, g[i - 1], g[i]); let dd = pdist(P, c) * m; if (match) dd -= 1000; if (dd < best) { best = dd; bp = c; } }
+    }
+    if (bp && best < 0) { d.tgt = unproj(bp); } // only when the address street is found next to the pin
+  } catch {}
+  return d.tgt;
+}
 async function calcRoute(fit, reroute) {
   if (!me || !dest) return;
   if (routing && reroute && !routingRe && routingAC) routingAC.abort(); // you left the line: drop the slow background check, reroute now
@@ -625,7 +646,8 @@ async function calcRoute(fit, reroute) {
   try {
     // when driving, start the new route in the direction you are already going (no U-turn suggestions)
     const brg = navigating && (me.speed || 0) > 2 ? `&bearings=${Math.round(heading) % 360},60;` : '';
-    const url = `${OSRM}${me.lng},${me.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true&alternatives=${reroute ? 'false' : '3'}${brg}`;
+    const tg = (await destTarget(dest)) || dest;
+    const url = `${OSRM}${me.lng},${me.lat};${tg.lng.toFixed(6)},${tg.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true&alternatives=${reroute ? 'false' : '3'}${brg}`;
     if (reroute) { setSrc('alts', FC()); setSrc('altlbl', FC()); }
     const ask = base => fetch(base + url.slice(OSRM.length), { signal: ac.signal }).then(r => r.json()).then(j => { if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code); return j; });
     const j = await Promise.any([ask(OSRM), ask(OSRM2)]).catch(e => { throw (e.errors && e.errors.find(x => x.name !== 'AbortError')) || (e.errors && e.errors[0]) || e; });

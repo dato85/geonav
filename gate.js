@@ -3,7 +3,7 @@
    the pass travels over the same public MQTT brokers as the phone GPS and is checked here with the public key. */
 (async () => {
   const OWNER_PUB = 'BMBvE3-nkYKqqJh0YgrhZXrIqQqCg45U8FBbUng79z-pDsCsgE-r1vxnFFEjxg2cIon_oUoSFfthwqvCd6WmBbc'; // the owner's public key (made on the owner's phone in admin.html); empty = no lock yet
-  const APP = ['link.js?v=8', 'app.js?v=98'];
+  const APP = ['link.js?v=8', 'app.js?v=99'];
   const te = new TextEncoder(), td = new TextDecoder();
   const b64e = b => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const b64d = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
