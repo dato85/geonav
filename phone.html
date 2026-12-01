@@ -266,6 +266,16 @@ if (pair) {
     r.onend = () => { $('mic').classList.remove('rec'); if (!got && $('dMsg').textContent === 'თქვი, სად მიდიხარ…') $('dMsg').textContent = 'ვერ გავიგე. სცადე თავიდან ან ჩაწერე.'; };
     try { r.start(); } catch { $('mic').classList.remove('rec'); }
   };
+  // Opened from the iPhone share sheet (Shortcut "GeoNav": …/phone.html?go=<shared text or link>): find it and send it to the car by itself
+  const go = new URLSearchParams(location.search).get('go');
+  if (go) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    $('dq').value = go.slice(0, 300);
+    fromText(go).then(ok => { if (!ok) search(go.trim().slice(0, 200)); });
+    let n = 0; const t = setInterval(() => { // a single clear place (link / coordinates): send it; a list of search results: you pick
+      if (!$('pick').hidden && pick) { clearInterval(t); $('send').click(); } else if (++n > 40 || (!$('res').hidden && $('res').querySelector('li[data-i]'))) clearInterval(t);
+    }, 500);
+  }
   $('send').onclick = async () => {
     if (!pick) return;
     const b = $('send'); b.disabled = true; b.textContent = 'ვაგზავნი…';
