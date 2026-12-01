@@ -190,7 +190,7 @@ async function getStyle(mode) {
     layout: { 'text-field': ['get', 'housenumber'], 'text-font': sym ? sym.layout['text-font'] : ['Noto Sans Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 16.5, 10, 19, 14], 'text-padding': 2, visibility: store.get('houseNums', true) ? 'visible' : 'none' },
     paint: { 'text-color': mode === 'day' ? '#5b5f66' : '#aab1bc', 'text-halo-color': mode === 'day' ? 'rgba(255,255,255,.85)' : 'rgba(17,20,24,.85)', 'text-halo-width': 1.2 } });
   // Live traffic (TomTom, free key in settings): coloured lines over the roads, under buildings and our route
-  if (ttKey() && store.get('traffic', true)) {
+  if (ttKey() && store.get('traffic2', false)) {
     src.sources.gnTraffic = { type: 'raster', tileSize: 256, minzoom: 9, maxzoom: 18, attribution: '© TomTom',
       tiles: [`https://api.tomtom.com/traffic/map/4/tile/flow/${mode === 'day' ? 'relative0' : 'relative0-dark'}/{z}/{x}/{y}.png?tileSize=256&key=${encodeURIComponent(ttKey())}`] };
     layers.splice(lastNonSym + 1, 0, { id: 'gn-traffic', type: 'raster', source: 'gnTraffic', paint: { 'raster-opacity': 0.85 } });
@@ -1835,9 +1835,9 @@ function setPoiMode(m) { poiMode = m; store.set('poiMode', m); applyPoiVis(); }
 document.querySelectorAll('#poiSeg button').forEach(b => b.onclick = () => setPoiMode(b.dataset.p));
 $('poiBtn').onclick = () => { setPoiMode(poiMode === 'all' ? 'few' : 'all'); toast(poiMode === 'all' ? 'ყველა სახელი ჩანს' : 'მხოლოდ მთავარი ადგილები'); };
 // Live traffic: TomTom key (free) pasted once, kept only on this device
-const trafUi = () => { const k = ttKey(); $('trafTg').classList.toggle('on', !!k && store.get('traffic', true)); $('ttKeyIn').value = store.get('ttKey', ''); $('ttState').textContent = k ? 'გასაღები ჩასმულია ✓' : 'გასაღები არ არის'; };
-$('trafTg').onclick = () => { if (!ttKey()) { toast('ჯერ ჩასვი TomTom-ის გასაღები ქვემოთ', 3000); $('ttKeyIn').focus(); return; } store.set('traffic', !store.get('traffic', true)); trafUi(); reStyle(); };
-$('ttKeyIn').onchange = () => { store.set('ttKey', $('ttKeyIn').value.replace(/\s+/g, '')); store.set('traffic', true); trafUi(); reStyle(); if (dest) calcRoute(false); };
+const trafUi = () => { const k = ttKey(); $('trafTg').classList.toggle('on', !!k && store.get('traffic2', false)); $('ttKeyIn').value = store.get('ttKey', ''); $('ttState').textContent = k ? 'გასაღები ჩასმულია ✓' : 'გასაღები არ არის'; };
+$('trafTg').onclick = () => { if (!ttKey()) { toast('ჯერ ჩასვი TomTom-ის გასაღები ქვემოთ', 3000); $('ttKeyIn').focus(); return; } store.set('traffic2', !store.get('traffic2', false)); trafUi(); reStyle(); };
+$('ttKeyIn').onchange = () => { store.set('ttKey', $('ttKeyIn').value.replace(/\s+/g, '')); store.set('traffic2', true); trafUi(); reStyle(); if (dest) calcRoute(false); };
 trafUi();
 $('houseTg').classList.toggle('on', store.get('houseNums', true));
 $('houseTg').onclick = () => { const on = !store.get('houseNums', true); store.set('houseNums', on); $('houseTg').classList.toggle('on', on); if (map.getLayer('gn-housenum')) map.setLayoutProperty('gn-housenum', 'visibility', on ? 'visible' : 'none'); };
