@@ -1674,7 +1674,7 @@ $('demoBtn').onclick = () => demo ? stopDemo() : startDemo();
 let poiMode = lite ? 'off' : store.get('poiMode', store.get('poisOn', true) === false ? 'off' : 'few');
 const POI_FEW = ['any',
   ['match', ['get', 'class'], ['hospital', 'police', 'fuel', 'town_hall', 'railway', 'stadium', 'fire_station', 'college', 'attraction'], true, false],
-  ['match', ['get', 'subclass'], ['mall', 'department_store', 'charging_station', 'marketplace', 'hospital', 'police', 'fuel', 'station'], true, false]];
+  ['match', ['get', 'subclass'], ['mall', 'department_store', 'hypermarket', 'wholesale', 'charging_station', 'marketplace', 'hospital', 'police', 'fuel', 'station'], true, false]];
 function toExpr(f) { // old-style style filter → expression, so it can be combined with ours
   if (!Array.isArray(f)) return f;
   const [op, ...a] = f;
