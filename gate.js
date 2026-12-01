@@ -37,7 +37,7 @@
     <p>${pay && pay.expired ? 'დაშვების ვადა გავიდა. ' : ''}გასახსნელად მფლობელმა ეს კოდი თავისი ტელეფონით უნდა დაასკანეროს.</p>
     <div id="gqr">…</div><div class="gst" id="gst">ინტერნეტს ვუკავშირდები…</div>
     ${ls.get('gnOwner') ? `<a class="gph gown" href="${url}">🔓 მფლობელი ვარ: რუკის გახსნა ამ ტელეფონზე</a>` : ''}
-    <a class="gph" href="phone.html">📍 ტელეფონიდან მისამართის გაგზავნა →</a></div>`;
+    ${ls.get('gnPair') ? '<a class="gph" href="phone.html">📍 ტელეფონიდან მისამართის გაგზავნა →</a>' : ''}</div>`;
   document.body.appendChild(el);
   const st = document.createElement('style');
   st.textContent = '#gate{position:fixed;inset:0;z-index:99999;background:#101317;color:#f4f6f8;display:grid;place-items:center;font-family:system-ui,sans-serif;text-align:center}.gbox{max-width:520px;padding:24px}.gico{font-size:54px}#gate h1{margin:6px 0 8px;font-size:30px}#gate p{color:#9aa3ae;font-size:18px;margin:0 0 18px}#gqr{background:#fff;border-radius:14px;padding:12px;width:290px;height:290px;margin:0 auto;display:grid;place-items:center;color:#111}#gqr svg{width:266px;height:266px}.gst{margin-top:16px;font-size:17px;color:#9aa3ae}.gst.ok{color:#2fbf71;font-weight:700}.gown{background:#2fbf71!important;color:#fff!important;font-weight:700!important;font-size:17px!important}.gph{display:block;margin:22px auto 0;max-width:340px;padding:14px;border-radius:14px;background:#2f7bff;color:#fff;font-weight:700;font-size:17px;text-decoration:none}@media(min-width:700px){.gph{background:none;color:#9aa3ae;font-weight:400;font-size:15px}}';
