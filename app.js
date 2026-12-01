@@ -180,6 +180,12 @@ async function getStyle(mode) {
   // 3D buildings (and then our route) go above ALL roads, bridges and buildings, under the labels
   let lastNonSym = -1; layers.forEach((l, i) => { if (l.type !== 'symbol') lastNonSym = i; });
   layers.splice(lastNonSym + 1, 0, ext);
+  // House numbers (switch in settings): our own small grey labels, close in only
+  layers = layers.filter(l => l['source-layer'] !== 'housenumber');
+  const sym = layers.find(l => l.type === 'symbol' && l.layout && l.layout['text-font']);
+  layers.splice(lastNonSym + 2, 0, { id: 'gn-housenum', type: 'symbol', source: 'openmaptiles', 'source-layer': 'housenumber', minzoom: 16.5,
+    layout: { 'text-field': ['get', 'housenumber'], 'text-font': sym ? sym.layout['text-font'] : ['Noto Sans Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 16.5, 10, 19, 14], 'text-padding': 2, visibility: store.get('houseNums', true) ? 'visible' : 'none' },
+    paint: { 'text-color': mode === 'day' ? '#5b5f66' : '#aab1bc', 'text-halo-color': mode === 'day' ? 'rgba(255,255,255,.85)' : 'rgba(17,20,24,.85)', 'text-halo-width': 1.2 } });
   src.layers = layers;
   src.sky = mode === 'day'
     ? { 'sky-color': '#8fb8e0', 'horizon-color': '#dde6ee', 'fog-color': '#e4e1da', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0.6 }
@@ -1707,6 +1713,8 @@ function applyPoiVis(fresh) {
 function setPoiMode(m) { poiMode = m; store.set('poiMode', m); applyPoiVis(); }
 document.querySelectorAll('#poiSeg button').forEach(b => b.onclick = () => setPoiMode(b.dataset.p));
 $('poiBtn').onclick = () => { setPoiMode(poiMode === 'all' ? 'few' : 'all'); toast(poiMode === 'all' ? 'ყველა სახელი ჩანს' : 'მხოლოდ მთავარი ადგილები'); };
+$('houseTg').classList.toggle('on', store.get('houseNums', true));
+$('houseTg').onclick = () => { const on = !store.get('houseNums', true); store.set('houseNums', on); $('houseTg').classList.toggle('on', on); if (map.getLayer('gn-housenum')) map.setLayoutProperty('gn-housenum', 'visibility', on ? 'visible' : 'none'); };
 $('liteTg').classList.toggle('on', lite);
 $('liteTg').onclick = () => { store.set('lite', !lite); location.reload(); };
 if (lite) $('view3d').hidden = true;
