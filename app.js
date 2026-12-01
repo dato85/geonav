@@ -324,7 +324,7 @@ function glideTo(lat, lng, h, kmh) {
   else { anim.pred = null; anim.lastAlong = null; }
   if (!followedOnce && follow) {
     followedOnce = true;
-    map.jumpTo({ center: [lng, lat], zoom: navigating ? navZoom(kmh) : Math.max(map.getZoom(), 15.5), pitch: pitchTarget, bearing: headingUp && navigating ? h : map.getBearing() });
+    map.jumpTo({ center: [lng, lat], zoom: navigating ? navZoom(kmh) : Math.max(map.getZoom(), 18), pitch: pitchTarget, bearing: headingUp && navigating ? h : map.getBearing() });
   }
   if (!anim.raf) anim.raf = requestAnimationFrame(frame);
 }
@@ -413,7 +413,7 @@ function onPos(p, sim) {
     const el = document.createElement('div'); el.className = 'car'; el.innerHTML = carSvg();
     meMarker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'viewport' }).setLngLat([me.lng, me.lat]).addTo(map);
     // first fix after opening: go straight to the car, close in, and (in 3D) tilted like while driving
-    if (!dest && !follow) { map.jumpTo({ center: [me.lng, me.lat], zoom: Math.max(map.getZoom(), 16.5) }); setFollow(true); }
+    if (!dest && !follow) { map.jumpTo({ center: [me.lng, me.lat], zoom: Math.max(map.getZoom(), 18) }); setFollow(true); }
   }
   const kmh = me.speed != null && me.speed >= 0 ? Math.round(me.speed * 3.6) : null;
   loadLimitsAround(me, kmh);
