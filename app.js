@@ -590,7 +590,10 @@ $('q').addEventListener('focus', showRecent);
 $('q').addEventListener('click', showRecent);
 async function setDestination(lat, lng, name, addr = '', exact = false) {
   if (!resumeNav) addRecent(lat, lng, name, addr);
-  dest = { lat, lng, name, addr };
+  const orig = { lat, lng };
+  const fix = store.get('destFix', []).find(f => dist(f.from, orig) < 80); // you moved the pin here before: use your entrance
+  if (fix) { lat = fix.to.lat; lng = fix.to.lng; exact = true; setTimeout(() => toast('შენი შენახული მისასვლელი', 3000), 800); }
+  dest = { lat, lng, name, addr, orig, fixed: !!fix };
   closePop();
   if (!destMarker) {
     const el = document.createElement('div'); el.className = 'dest'; // a slim pin: blue like the route, white dot, tip on the exact spot
@@ -598,14 +601,18 @@ async function setDestination(lat, lng, name, addr = '', exact = false) {
     destMarker = new maplibregl.Marker({ element: el, draggable: true, anchor: 'bottom' }).setLngLat([lng, lat]).addTo(map);
     destMarker.on('dragend', () => { // fine-tune the destination by dragging the pin
       if (!dest) return; const ll = destMarker.getLngLat();
-      dest = { lat: ll.lat, lng: ll.lng, name: dest.name, addr: dest.addr }; calcRoute(false);
+      const o = dest.orig || { lat: dest.lat, lng: dest.lng };
+      dest = { lat: ll.lat, lng: ll.lng, name: dest.name, addr: dest.addr, orig: o, fixed: true };
+      const fx = store.get('destFix', []).filter(f => dist(f.from, o) > 80); fx.unshift({ from: { lat: +o.lat.toFixed(6), lng: +o.lng.toFixed(6) }, to: { lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6) } });
+      store.set('destFix', fx.slice(0, 50)); toast('დავიმახსოვრე: შემდეგ ჯერზე აქ მიგიყვან', 3500);
+      calcRoute(false);
     });
   } else destMarker.setLngLat([lng, lat]);
   const tok = ++destTok;
   if (!exact) findEntrance(lat, lng).then(async e => { // in the background: if the building has a mapped entrance, re-route to the door
     if (!e || tok !== destTok || !me || dist(e, { lat, lng }) < 20) return;
     if (await destTargets(dest)) return; // the address street is right there: arrive at the front, not at a yard-side door
-    dest = { lat: e.lat, lng: e.lng, name, addr }; destMarker.setLngLat([e.lng, e.lat]);
+    dest = { lat: e.lat, lng: e.lng, name, addr, orig }; destMarker.setLngLat([e.lng, e.lat]);
     toast(e.main ? 'მარშრუტი მთავარ შესასვლელამდე' : 'მარშრუტი შესასვლელამდე'); calcRoute(false);
   }).catch(() => {});
   if (dragHint < 3 && !resumeNav) { dragHint++; store.set('dragHint', dragHint); setTimeout(() => toast('წითელი ნიშნული შეგიძლია გადაათრიო ზუსტ ადგილზე', 4000), 2600); }
@@ -654,7 +661,7 @@ async function calcRoute(fit, reroute) {
   try {
     // when driving, start the new route in the direction you are already going (no U-turn suggestions)
     const brg = navigating && (me.speed || 0) > 2 ? `&bearings=${Math.round(heading) % 360},60;` : '';
-    const tgs = (await destTargets(dest)) || [{ lat: dest.lat, lng: dest.lng, gap: 0, match: true }];
+    const tgs = (!dest.fixed && await destTargets(dest)) || [{ lat: dest.lat, lng: dest.lng, gap: 0, match: true }];
     const path = (tg, alts) => `${me.lng},${me.lat};${tg.lng.toFixed(6)},${tg.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true&alternatives=${alts}${brg}`;
     if (reroute) { setSrc('alts', FC()); setSrc('altlbl', FC()); }
     const ask = (base, q) => fetch(base + q, { signal: ac.signal }).then(r => r.json()).then(j => { if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code); return j; });
