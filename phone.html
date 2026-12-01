@@ -272,9 +272,11 @@ if (pair) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   // iPhone: Apple's speech service has no Georgian, so use the keyboard's own mic (Gboard understands Georgian)
+  // iPhone: Apple's speech service has no Georgian, Google's has (inside the Google Maps app): the mic opens Google Maps,
+  // you say the place there, then Share → GeoNav brings it back here and on to the car
   if (!SR || ios) $('mic').onclick = () => {
-    $('dq').focus();
-    $('dMsg').innerHTML = 'ხმით: გახსენი <b>Google Maps</b> (ენა: ქართული), დააჭირე 🎙 და თქვი ადგილი, მერე <b>Share → GeoNav</b>. მანქანაში თავისით გადავა.';
+    $('dMsg').innerHTML = 'Google Maps-ში დააჭირე 🎙, თქვი ადგილი, მერე <b>Share → GeoNav</b>.';
+    if (ios) setTimeout(() => { location.href = 'comgooglemaps://'; }, 600);
   };
   else $('mic').onclick = () => {
     const r = new SR(); r.lang = 'ka-GE'; r.interimResults = false; r.maxAlternatives = 1;
