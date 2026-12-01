@@ -601,8 +601,14 @@ async function calcRoute(fit, reroute) {
     if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code);
     routes = j.routes.map(fixTurns);
     // OSRM has no traffic and over-rates fast roads (e.g. the embankment): in town, take the clearly shorter way when it is almost as quick
-    const b0 = routes[0], sh = routes.reduce((a, r) => r.duration <= b0.duration * 1.15 && r.distance < a.distance ? r : a, b0);
-    if (sh !== b0 && sh.distance < b0.distance * 0.92) routes = [sh, ...routes.filter(r => r !== sh)];
+    if (!navigating) { // only when planning: never swap the road under you while driving
+      const b0 = routes[0], sh = routes.reduce((a, r) => r.duration <= b0.duration * 1.15 && r.distance < a.distance ? r : a, b0);
+      if (sh !== b0 && sh.distance < b0.distance * 0.92) routes = [sh, ...routes.filter(r => r !== sh)];
+    }
+    if (navigating && !reroute && route) { // 3-minute check while driving: switch only if clearly faster (≥10% and ≥2 min), else keep the current line
+      const steps = route.legs[0].steps; let left = 0; for (let i = Math.max(0, stepIdx - 1); i < steps.length; i++) left += steps[i].duration;
+      if (!(routes[0].duration < left * 0.9 && left - routes[0].duration > 120)) { routes = [route, ...routes.filter(r => Math.abs(r.distance - route.distance) > 80)]; drawAlts(); return; }
+    }
     selectRoute(0, fit && !resumeNav);
     if (resumeNav) $('startNav').click(); // reopened during a trip: carry on straight away
     if (reroute) { toast('მარშრუტი გადაითვალა', 3000); say(['reroute'], 2); }
