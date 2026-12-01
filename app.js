@@ -19,6 +19,7 @@ async function overpassPost(q) { // try free public mirrors in turn
 }
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
+const OSRM2 = 'https://routing.openstreetmap.de/routed-car/route/v1/driving/'; // second free OSRM server: ask both, take whichever answers first
 const OCM = 'https://api.openchargemap.io/v3/poi/';
 const CAM_WARN_M = 150, OFF_ROUTE_M = 35, CHG_NEAR_ROUTE_M = 500;
 
@@ -370,7 +371,7 @@ function onPos(p, sim) {
   if (navigating && route) {
     const sn = snapToRoute(me);
     me.off = sn.d;
-    const agree = course == null || Math.abs(((sn.bearing - course) % 360 + 540) % 360 - 180) < 50; // driving along the line, not across it
+    const agree = me.agree = course == null || Math.abs(((sn.bearing - course) % 360 + 540) % 360 - 180) < 50; // driving along the line, not across it
     if (offLine ? sn.d < 12 && agree : sn.d > SNAP_M) offLine = !offLine;
     if (!offLine) { me.lat = sn.lat; me.lng = sn.lng; heading = sn.bearing; doneFrac = sn.frac; lastSeg = sn.seg; }
     else if (prev && dist(prev, me) < 40) { me.lat = prev.lat + (me.lat - prev.lat) * 0.7; me.lng = prev.lng + (me.lng - prev.lng) * 0.7; } // damp sideways GPS jumps
@@ -529,7 +530,7 @@ map.on('contextmenu', e => longPress(e.lngLat));
   map.on('touchend', cancel); map.on('touchcancel', cancel); map.on('dragstart', cancel); map.on('zoomstart', cancel); map.on('rotatestart', cancel);
 }
 /* ---------- Routing (OSRM) ---------- */
-let resumeNav = false, route = null, dest = null, stepIdx = 0, lastReroute = 0, offCount = 0, routing = false;
+let resumeNav = false, route = null, dest = null, stepIdx = 0, lastReroute = 0, offCount = 0, routing = false, routingAC = null, routingRe = false;
 // A building's main entrance (OSM entrance=main/yes) near the found point, so the route ends at the door, not the back street
 async function findEntrance(lat, lng) {
   const q = `[out:json][timeout:6];node(around:90,${lat.toFixed(6)},${lng.toFixed(6)})["entrance"~"^(main|yes|home)$"];out;`;
@@ -589,16 +590,18 @@ function waitForGps() {
 let routes = [];
 async function calcRoute(fit, reroute) {
   if (!me || !dest) return;
-  routing = true;
-  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 8000);
+  if (routing && reroute && !routingRe && routingAC) routingAC.abort(); // you left the line: drop the slow background check, reroute now
+  routing = true; routingRe = !!reroute;
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), reroute ? 7000 : 9000); routingAC = ac;
   try {
     // when driving, start the new route in the direction you are already going (no U-turn suggestions)
     const brg = navigating && (me.speed || 0) > 2 ? `&bearings=${Math.round(heading) % 360},60;` : '';
     const url = `${OSRM}${me.lng},${me.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true&alternatives=${reroute ? 'false' : '3'}${brg}`;
     if (reroute) toast('ახალ გზას ვეძებ…', 1500);
     if (reroute) { setSrc('alts', FC()); setSrc('altlbl', FC()); }
-    const j = await (await fetch(url, { signal: ac.signal })).json();
-    if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code);
+    const ask = base => fetch(base + url.slice(OSRM.length), { signal: ac.signal }).then(r => r.json()).then(j => { if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code); return j; });
+    const j = await Promise.any([ask(OSRM), ask(OSRM2)]).catch(e => { throw (e.errors && e.errors.find(x => x.name !== 'AbortError')) || (e.errors && e.errors[0]) || e; });
+    if (routingAC !== ac) return; // a newer request replaced this one
     routes = j.routes.map(fixTurns);
     // OSRM has no traffic and over-rates fast roads (e.g. the embankment): in town, take the clearly shorter way when it is almost as quick
     if (!navigating) { // only when planning: never swap the road under you while driving
@@ -613,8 +616,8 @@ async function calcRoute(fit, reroute) {
     if (resumeNav) $('startNav').click(); // reopened during a trip: carry on straight away
     if (reroute) { toast('მარშრუტი გადაითვალა', 3000); say(['reroute'], 2); }
     if (!reroute && routes.length < 3) setTimeout(() => addViaAlts(routes[0], brg), 300); // OSRM often gives no alternatives: look for more in the background
-  } catch (err) { toast('მარშრუტი ვერ მოიძებნა: ' + (err.name === 'AbortError' ? 'ინტერნეტი ნელია' : err.message), 4000); if (reroute) lastReroute = Date.now() - 3000; }
-  finally { clearTimeout(to); routing = false; }
+  } catch (err) { if (routingAC !== ac) return; toast('მარშრუტი ვერ მოიძებნა: ' + (err.name === 'AbortError' ? 'ინტერნეტი ნელია' : err.message), 4000); if (reroute) lastReroute = Date.now() - 3000; }
+  finally { clearTimeout(to); if (routingAC === ac) { routing = false; routingAC = null; routingRe = false; } }
 }
 // OSRM's turn words can be wrong where the road only bends or changes name (e.g. "turn right" on a straight avenue):
 // judge every turn again by the real angle of the road ~40 m before and after the junction
@@ -887,8 +890,8 @@ function updateNav() {
   if (!route || !me) return;
   if (Date.now() - lastLayerRedraw > 60000) { lastLayerRedraw = Date.now(); drawChargers(); drawCams(); }
   const off = me.off ?? distToRoute(me);
-  offCount = (off > OFF_ROUTE_M || (offLine && off > 20)) && me.acc < 50 ? offCount + 1 : 0; // 2 fixes in a row off the line (~2 s) = you turned off
-  if (offCount >= 2 && !routing && Date.now() - lastReroute > 5000) {
+  offCount = (off > OFF_ROUTE_M || (offLine && off > 20) || (off > 16 && me.agree === false && (me.speed || 0) > 3)) && me.acc < 60 ? offCount + 1 : 0; // driving across/away from the line counts too // 2 fixes in a row off the line (~2 s) = you turned off
+  if (offCount >= 2 && !(routing && routingRe) && Date.now() - lastReroute > 4000) {
     lastReroute = Date.now(); offCount = 0; calcRoute(false, true); return;
   }
   const steps = route.legs[0].steps;
