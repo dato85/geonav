@@ -138,6 +138,13 @@ const okLL = (a, b) => isFinite(a) && isFinite(b) && Math.abs(a) <= 90 && Math.a
 function parseLoc(t, strict) {
   t = String(t || '').trim(); if (!t) return null;
   let u = t; try { u = decodeURIComponent(t.replace(/\+/g, ' ')); } catch {}
+  if (/yandex\.|ya\.ru/.test(u)) { // Yandex writes lon,lat (pt=, ll=, whatshere[point]=), except rtext=lat,lon~lat,lon (route: take the end)
+    let m = u.match(/rtext=([^&#]*)/);
+    if (m) { const last = m[1].split('~').pop().match(/(-?\d+\.\d+),\s*(-?\d+\.\d+)/); if (last && okLL(+last[1], +last[2])) return { lat: +last[1], lng: +last[2] }; }
+    for (const r of [/[?&]pt=(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /whatshere\[point\]=(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /[?&]ll=(-?\d+\.\d+),\s*(-?\d+\.\d+)/]) {
+      m = u.match(r); if (m && okLL(+m[2], +m[1])) return { lat: +m[2], lng: +m[1] };
+    }
+  }
   const pats = [/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /@(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /[?&](?:q|ll|query|destination|daddr|center|sll|coordinate)=(?:loc:)?(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /geo:(-?\d+\.\d+),\s*(-?\d+\.\d+)/,
     /(?:^|[\s(])(-?\d{1,2}\.\d{3,})\s*[,;\s]\s*(-?\d{1,3}\.\d{3,})(?:$|[\s)])/];
   for (const r of strict ? pats.slice(0, 4) : pats) { const m = u.match(r); if (m && okLL(+m[1], +m[2])) return { lat: +m[1], lng: +m[2] }; }
@@ -163,9 +170,9 @@ async function fromText(t) {
   if (ll) { const n = nameOf(t); showPick({ ...ll, name: n || 'მონიშნული ადგილი', addr: '', x: 1 }); if (!n) { const r = await rev(ll.lat, ll.lng); if (pick && pick.lat === ll.lat && r.name) { pick.name = r.name; pick.addr = r.addr; showPick(pick); } } return true; }
   // Google Maps "Share" gives "Place name\nAddress\nhttps://maps.app.goo.gl/…": the short link can't be opened from here, so search the text around it
   const lines = t.replace(/https?:\/\/\S+/g, '\n').split(/\n/).map(x => x.trim()).filter(x => x.length >= 3);
+  const sl = t.match(/https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs|(?:[\w.]*\.)?yandex\.[a-z.]+\/maps\/-|ya\.cc)\/[\w\-\/?=&.~%]+/);
+  if (sl) { unshort(sl[0], lines); return true; } // open the link first (exact point); the text around it is the fallback
   if (/https?:\/\//.test(t) && lines.length) { $('dq').value = lines[0]; search(lines[0], lines[1]); return true; }
-  const sl = t.match(/https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs)\/[\w\-\/?=&.]+/);
-  if (sl) { unshort(sl[0]); return true; }
   return false;
 }
 // Google's short links (maps.app.goo.gl) can't be opened from a web page directly (no CORS), so a public service follows the redirect.
@@ -189,7 +196,7 @@ async function geocode(q) {
     const f = js.features[0]; if (!f) return null; const [lng, lat] = f.geometry.coordinates; return { lat, lng };
   } catch { return null; }
 }
-async function unshort(u) {
+async function unshort(u, lines) {
   const my = ++unN; $('res').hidden = true; $('pick').hidden = true; $('dMsg').textContent = 'ბმულს ვხსნი…';
   const urls = await finalUrl(u.replace(/\?.*$/, ''));
   if (my !== unN) return;
@@ -198,7 +205,7 @@ async function unshort(u) {
     const ll = inGE(parseLoc(x, true)), m = x.match(/[?&]q=([^&]+)/), q = m && m[1].trim();
     const name = ((q && !/^-?\d/.test(q) ? q.split(',')[0] : '') || nameOf(x)).trim().slice(0, 80);
     const addr = q && q.includes(',') ? q.split(',').slice(1).join(',').trim() : '';
-    if (ll) { $('dMsg').textContent = ''; showPick({ ...ll, name: name || 'მონიშნული ადგილი', addr, x: 1 }); return; }
+    if (ll) { $('dMsg').textContent = ''; showPick({ ...ll, name: name || (lines && lines[0]) || 'მონიშნული ადგილი', addr: addr || (lines && lines[1]) || '', x: 1 }); return; }
     if (q) { // only "Name, street, city": look it up
       // "Name, 8/10, 2/4/6, Nodar Bokhua St, Tbilisi": the street (+ house number) finds it far more often than the business name
       const sg = q.split(',').map(x => x.trim()).filter(Boolean), k = sg.findIndex((x, i) => i > 0 && i < sg.length - 1 && /[A-Za-zა-ჰ]{3}/.test(x));
@@ -210,6 +217,7 @@ async function unshort(u) {
       $('dq').value = name || q; $('dMsg').textContent = ''; return search(name || q, addr);
     }
   }
+  if (my === unN && lines && lines.length) { $('dMsg').textContent = ''; $('dq').value = lines[0]; return search(lines[0], lines[1]); }
   if (my === unN) $('dMsg').textContent = 'ბმული ვერ გავხსენი. ადგილის სახელი ჩაწერე, ან Google Maps-ში ადგილს დააჭირე და კოორდინატები (მაგ. 41.71, 44.79) დააკოპირე.';
 }
 async function search(q, alt) {
