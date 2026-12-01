@@ -1275,7 +1275,7 @@ async function phoneStart() {
     if (typeof o.la !== 'number' || typeof o.ln !== 'number') return;
     phoneAt = Date.now(); phoneSrc = src;
     if (!phoneOn) { phoneOn = true; $('phoneDot').hidden = false; toast('📱 ტელეფონის GPS ჩაირთო'); }
-    onPos({ src: 'phone', coords: { latitude: o.la, longitude: o.ln, accuracy: o.ac, speed: o.sp, heading: o.hd } });
+    if (!carGood()) onPos({ src: 'phone', coords: { latitude: o.la, longitude: o.ln, accuracy: o.ac, speed: o.sp, heading: o.hd } });
     linkStatus();
   };
   phoneRx = await GeoLink.receiver(pair, fix('web'), linkStatus);
@@ -1292,6 +1292,10 @@ function phoneDest(o) {
   toast('📱 ტელეფონიდან: ' + name, 3500);
   setDestination(o.lat, o.lng, name, addr, !!o.x);
 }
+// The car's own GPS wins whenever it is good (fresh and within 25 m): the phone's fixes arrive 1-3 s late, and mixing
+// the two made the arrow jump back and forth along the road and set off false re-routes. The phone fills in when the car's GPS is poor.
+let carAt = 0, carAcc = 999;
+const carGood = () => Date.now() - carAt < 3000 && carAcc <= 25;
 const phoneFresh = () => Date.now() - phoneAt < (phoneSrc === 'ot' ? 2500 : 4000);
 function phoneStop() { if (phoneRx) phoneRx.close(); if (otRx) otRx.close(); phoneRx = otRx = null; phoneOn = false; phoneAt = 0; $('phoneDot').hidden = true; }
 setInterval(() => { if (phoneOn && Date.now() - phoneAt > (phoneSrc === 'ot' ? 180000 : 6000)) { phoneOn = false; $('phoneDot').hidden = true; toast('📱 ტელეფონი გაითიშა, მანქანის GPS-ზე გადავედი'); linkStatus(); } }, 2000);
@@ -1594,7 +1598,7 @@ drawChargers();
 const fromParam = new URLSearchParams(location.search).get('from'); // testing: ?from=lat,lng sets a fixed start point
 if (fromParam) { const [la, ln] = fromParam.split(',').map(Number); onPos({ coords: { latitude: la, longitude: ln, speed: 0, accuracy: 5 } }); setFollow(true); }
 else if ('geolocation' in navigator) {
-  navigator.geolocation.watchPosition(p => { if (!phoneFresh()) onPos(p); }, e => { if (!phoneFresh()) toast('GPS: ' + e.message); }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+  navigator.geolocation.watchPosition(p => { carAt = Date.now(); carAcc = p.coords.accuracy || 999; if (carGood() || !phoneFresh()) onPos(p); }, e => { if (!phoneFresh()) toast('GPS: ' + e.message); }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
 } else toast('GPS მიუწვდომელია');
 
 /* ---------- Car icon picker (settings) ---------- */
