@@ -528,12 +528,13 @@ map.on('click', async e => {
   if ((f = pick('alt-line'))) { selectRoute(f.properties.k, false); return; }
   if ((f = pick('chg'))) { chargerPopup(chargers[f.properties.i]); return; }
   if ((f = pick('cams'))) { camPopup(f.properties); return; }
+  if (dest && route && dist(e.lngLat, dest) < 1000) { moveDestHere(e.lngLat); return; } // one tap near the destination: the pin goes there and is remembered
   if (dest && route) { // a route is on screen and you tapped a street: offer "go this way"
     const road = map.queryRenderedFeatures(box).find(h => h.sourceLayer === 'transportation' && h.geometry.type !== 'Point' && !/path|rail|ferry|aeroway|transit|pier/.test(h.properties.class || ''));
     if (road) {
       const el2 = document.createElement('div'); el2.className = 'tapcard';
       const rn = road.properties['name:ka'] || road.properties.name || 'ეს გზა';
-      el2.innerHTML = `<div class="tc-name"></div><button class="btn on tc-go tc-via">🛣 ამ გზით წასვლა</button>${(dest.via || []).length ? '<button class="btn tc-go tc-clr">გზების გასუფთავება</button>' : ''}${dist(e.lngLat, dest) < 1500 ? '<button class="btn tc-go tc-pin">📌 მისასვლელი აქ (დაიმახსოვრე)</button>' : ''}${navigating ? '' : '<button class="btn tc-go tc-here">📍 აქ წასვლა</button>'}`;
+      el2.innerHTML = `<div class="tc-name"></div><button class="btn on tc-go tc-via">🛣 ამ გზით წასვლა</button>${(dest.via || []).length ? '<button class="btn tc-go tc-clr">გზების გასუფთავება</button>' : ''}${navigating ? '' : '<button class="btn tc-go tc-here">📍 აქ წასვლა</button>'}`;
       el2.querySelector('.tc-name').textContent = rn;
       const at2 = e.lngLat; openPop(at2, el2);
       el2.querySelector('.tc-via').onclick = () => {
@@ -543,7 +544,6 @@ map.on('click', async e => {
         toast(near ? 'დავიმახსოვრე: ამ ადგილზე ყოველთვის ამ გზით მიგიყვან' : 'მარშრუტი ამ გზით გადაეწყობა', 3000); calcRoute(false, navigating);
       };
       const c = el2.querySelector('.tc-clr'); if (c) c.onclick = () => { closePop(); dest.via = []; const o = dest.orig || dest; store.set('destApproach', store.get('destApproach', []).filter(a => dist(a.from, o) > 80)); drawVias(); calcRoute(false, navigating); };
-      const pn = el2.querySelector('.tc-pin'); if (pn) pn.onclick = () => { closePop(); moveDestHere(at2); };
       const h = el2.querySelector('.tc-here'); if (h) h.onclick = () => { closePop(); setDestination(at2.lat, at2.lng, rn, '', true); };
       return;
     }
@@ -598,7 +598,7 @@ async function findEntrance(lat, lng) {
   const best = js.elements.filter(e => e.lat != null && e.tags && e.tags.entrance).sort((a, b) => rank(a) - rank(b))[0];
   return best ? { lat: best.lat, lng: best.lon, main: best.tags.entrance === 'main' } : null;
 }
-let dragHint = store.get('dragHint', 0), destTok = 0;
+let dragHint = store.get('tapHint', 0), destTok = 0;
 // Last 5 destinations: shown when you tap the empty search box
 function addRecent(lat, lng, name, addr) {
   const r = store.get('recent', []).filter(x => dist(x, { lat, lng }) > 60 && x.name !== name);
@@ -638,7 +638,7 @@ function moveDestHere(ll) { // the pin goes here and is remembered for this dest
       const o = dest.orig || { lat: dest.lat, lng: dest.lng };
       dest = { lat: ll.lat, lng: ll.lng, name: dest.name, addr: dest.addr, orig: o, fixed: true };
       const fx = store.get('destFix', []).filter(f => dist(f.from, o) > 80); fx.unshift({ from: { lat: +o.lat.toFixed(6), lng: +o.lng.toFixed(6) }, to: { lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6) } });
-      store.set('destFix', fx.slice(0, 50)); toast('დავიმახსოვრე: შემდეგ ჯერზე აქ მიგიყვან', 3500);
+      store.set('destFix', fx.slice(0, 50)); toast('📌 პინი აქ გადავიტანე და დავიმახსოვრე', 3500);
       calcRoute(false);
 }
 async function setDestRest(lat, lng, name, addr, exact, orig) {
@@ -649,7 +649,7 @@ async function setDestRest(lat, lng, name, addr, exact, orig) {
     dest = { lat: e.lat, lng: e.lng, name, addr, orig }; destMarker.setLngLat([e.lng, e.lat]);
     toast(e.main ? 'მარშრუტი მთავარ შესასვლელამდე' : 'მარშრუტი შესასვლელამდე'); calcRoute(false);
   }).catch(() => {});
-  if (dragHint < 3 && !resumeNav) { dragHint++; store.set('dragHint', dragHint); setTimeout(() => toast('ლურჯი ნიშნული შეგიძლია გადაათრიო ზუსტ შესასვლელზე, დავიმახსოვრებ', 4000), 2600); }
+  if (dragHint < 3 && !resumeNav) { dragHint++; store.set('tapHint', dragHint); setTimeout(() => toast('პინი არასწორ ადგილზეა? უბრალოდ დააჭირე რუკაზე სწორ ადგილს, დავიმახსოვრებ', 4000), 2600); }
   $('dstName').textContent = name; $('dstAddr').textContent = addr;
   $('rDist').textContent = $('rTime').textContent = $('rEta').textContent = '…';
   $('dstBox').hidden = false; $('chgOnRoute').hidden = true; document.body.classList.add('route');
