@@ -533,7 +533,7 @@ map.on('click', async e => {
     if (road) {
       const el2 = document.createElement('div'); el2.className = 'tapcard';
       const rn = road.properties['name:ka'] || road.properties.name || 'ეს გზა';
-      el2.innerHTML = `<div class="tc-name"></div><button class="btn on tc-go tc-via">🛣 ამ გზით წასვლა</button>${(dest.via || []).length ? '<button class="btn tc-go tc-clr">გზების გასუფთავება</button>' : ''}${navigating ? '' : '<button class="btn tc-go tc-here">📍 აქ წასვლა</button>'}`;
+      el2.innerHTML = `<div class="tc-name"></div><button class="btn on tc-go tc-via">🛣 ამ გზით წასვლა</button>${(dest.via || []).length ? '<button class="btn tc-go tc-clr">გზების გასუფთავება</button>' : ''}${dist(e.lngLat, dest) < 1500 ? '<button class="btn tc-go tc-pin">📌 მისასვლელი აქ (დაიმახსოვრე)</button>' : ''}${navigating ? '' : '<button class="btn tc-go tc-here">📍 აქ წასვლა</button>'}`;
       el2.querySelector('.tc-name').textContent = rn;
       const at2 = e.lngLat; openPop(at2, el2);
       el2.querySelector('.tc-via').onclick = () => {
@@ -543,6 +543,7 @@ map.on('click', async e => {
         toast(near ? 'დავიმახსოვრე: ამ ადგილზე ყოველთვის ამ გზით მიგიყვან' : 'მარშრუტი ამ გზით გადაეწყობა', 3000); calcRoute(false, navigating);
       };
       const c = el2.querySelector('.tc-clr'); if (c) c.onclick = () => { closePop(); dest.via = []; const o = dest.orig || dest; store.set('destApproach', store.get('destApproach', []).filter(a => dist(a.from, o) > 80)); drawVias(); calcRoute(false, navigating); };
+      const pn = el2.querySelector('.tc-pin'); if (pn) pn.onclick = () => { closePop(); moveDestHere(at2); };
       const h = el2.querySelector('.tc-here'); if (h) h.onclick = () => { closePop(); setDestination(at2.lat, at2.lng, rn, '', true); };
       return;
     }
@@ -628,15 +629,19 @@ async function setDestination(lat, lng, name, addr = '', exact = false) {
     const el = document.createElement('div'); el.className = 'dest'; // a slim pin: blue like the route, white dot, tip on the exact spot
     el.innerHTML = '<svg viewBox="0 0 26 34"><path d="M13 33C13 33 2 20.5 2 12.5a11 11 0 0 1 22 0C24 20.5 13 33 13 33z" fill="#1f5fd6" stroke="#fff" stroke-width="2"/><circle cx="13" cy="12.5" r="4.2" fill="#fff"/></svg>';
     destMarker = new maplibregl.Marker({ element: el, draggable: true, anchor: 'bottom' }).setLngLat([lng, lat]).addTo(map);
-    destMarker.on('dragend', () => { // fine-tune the destination by dragging the pin
-      if (!dest) return; const ll = destMarker.getLngLat();
+    destMarker.on('dragend', () => moveDestHere(destMarker.getLngLat())); // fine-tune the destination by dragging the pin
+  } else destMarker.setLngLat([lng, lat]);
+  return setDestRest(lat, lng, name, addr, exact, orig);
+}
+function moveDestHere(ll) { // the pin goes here and is remembered for this destination
+      if (!dest) return; destMarker.setLngLat([ll.lng, ll.lat]);
       const o = dest.orig || { lat: dest.lat, lng: dest.lng };
       dest = { lat: ll.lat, lng: ll.lng, name: dest.name, addr: dest.addr, orig: o, fixed: true };
       const fx = store.get('destFix', []).filter(f => dist(f.from, o) > 80); fx.unshift({ from: { lat: +o.lat.toFixed(6), lng: +o.lng.toFixed(6) }, to: { lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6) } });
       store.set('destFix', fx.slice(0, 50)); toast('დავიმახსოვრე: შემდეგ ჯერზე აქ მიგიყვან', 3500);
       calcRoute(false);
-    });
-  } else destMarker.setLngLat([lng, lat]);
+}
+async function setDestRest(lat, lng, name, addr, exact, orig) {
   const tok = ++destTok;
   if (!exact) findEntrance(lat, lng).then(async e => { // in the background: if the building has a mapped entrance, re-route to the door
     if (!e || tok !== destTok || !me || dist(e, { lat, lng }) < 20) return;
