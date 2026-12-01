@@ -635,7 +635,7 @@ async function destTargets(d) {
   if (d.tgtFor === d.lat + ',' + d.lng) return d.tgts;
   d.tgtFor = d.lat + ',' + d.lng; d.tgts = null;
   try {
-    const js = await Promise.race([overpassPost(`[out:json][timeout:8];(way(around:120,${d.lat.toFixed(6)},${d.lng.toFixed(6)})["highway"~"^(${STREET_HW})$"];way(around:40,${d.lat.toFixed(6)},${d.lng.toFixed(6)})["building"]["addr:street"];)->.r;is_in(${d.lat.toFixed(6)},${d.lng.toFixed(6)})->.a;way(pivot.a)["addr:street"]->.p;(.r;.p;);out tags geom;`), new Promise((_, rj) => setTimeout(() => rj(0), 3500))]);
+    const js = await Promise.race([overpassPost(`[out:json][timeout:8];(way(around:180,${d.lat.toFixed(6)},${d.lng.toFixed(6)})["highway"~"^(${STREET_HW})$"];way(around:40,${d.lat.toFixed(6)},${d.lng.toFixed(6)})["building"]["addr:street"];)->.r;is_in(${d.lat.toFixed(6)},${d.lng.toFixed(6)})->.a;way(pivot.a)["addr:street"]->.p;(.r;.p;);out tags geom;`), new Promise((_, rj) => setTimeout(() => rj(0), 3500))]);
     const bld = js.elements.find(w => w.tags && !w.tags.highway && w.tags['addr:street']); // the building or the whole site (TV centre, mall, hospital) the pin is in
     const want = [...new Set([...stem(d.addr), ...stem(d.name), ...stem(bld && bld.tags['addr:street'])])];
     const P = proj(d.lat, d.lng), m = pxToM(d.lat), c = [];
@@ -645,7 +645,7 @@ async function destTargets(d) {
       const match = nm.some(x => want.some(y => x.startsWith(y.slice(0, 5)) || y.startsWith(x.slice(0, 5))));
       let best = Infinity, bp = null;
       for (let i = 1; i < g.length; i++) { const q = closestOnSeg(P, g[i - 1], g[i]), dd = pdist(P, q) * m; if (dd < best) { best = dd; bp = q; } }
-      if (bp && best < (match ? 120 : 70)) c.push({ ...unproj(bp), gap: best, match });
+      if (bp && best < (match ? 180 : 70)) c.push({ ...unproj(bp), gap: best, match });
     }
     c.sort((a, b) => (a.match ? a.gap - 1000 : a.gap) - (b.match ? b.gap - 1000 : b.gap));
     const out = []; for (const x of c) if (!out.some(o => dist(o, x) < 15)) out.push(x); // one point per street side
