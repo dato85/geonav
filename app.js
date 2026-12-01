@@ -378,6 +378,8 @@ function onPos(p, sim) {
   if (!meMarker) {
     const el = document.createElement('div'); el.className = 'car'; el.innerHTML = carSvg();
     meMarker = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'viewport' }).setLngLat([me.lng, me.lat]).addTo(map);
+    // first fix after opening: go straight to the car, close in, and (in 3D) tilted like while driving
+    if (!dest && !follow) { map.jumpTo({ center: [me.lng, me.lat], zoom: Math.max(map.getZoom(), 16.5) }); setFollow(true); }
   }
   const kmh = me.speed != null && me.speed >= 0 ? Math.round(me.speed * 3.6) : null;
   loadLimitsAround(me, kmh);
@@ -1459,7 +1461,7 @@ function checkCameras() {
 
 
 /* ---------- 2D / 3D ---------- */
-let view = lite ? '2d' : store.get('view', '2d');
+let view = lite ? '2d' : store.get('view', '3d');
 function applyBldVis() { // 3D: solid buildings only (flat footprints off, no flicker at the base)
   if (!map.getLayer('bld-3d')) return;
   map.setLayoutProperty('bld-3d', 'visibility', view === '3d' ? 'visible' : 'none');
