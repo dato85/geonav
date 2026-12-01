@@ -599,13 +599,33 @@ async function calcRoute(fit, reroute) {
     if (reroute) { setSrc('alts', FC()); setSrc('altlbl', FC()); }
     const j = await (await fetch(url, { signal: ac.signal })).json();
     if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code);
-    routes = j.routes;
+    routes = j.routes.map(fixTurns);
     selectRoute(0, fit && !resumeNav);
     if (resumeNav) $('startNav').click(); // reopened during a trip: carry on straight away
     if (reroute) { toast('მარშრუტი გადაითვალა', 3000); say(['reroute'], 2); }
     if (!reroute && routes.length < 3) setTimeout(() => addViaAlts(routes[0], brg), 300); // OSRM often gives no alternatives: look for more in the background
   } catch (err) { toast('მარშრუტი ვერ მოიძებნა: ' + (err.name === 'AbortError' ? 'ინტერნეტი ნელია' : err.message), 4000); if (reroute) lastReroute = Date.now() - 3000; }
   finally { clearTimeout(to); routing = false; }
+}
+// OSRM's turn words can be wrong where the road only bends or changes name (e.g. "turn right" on a straight avenue):
+// judge every turn again by the real angle of the road ~40 m before and after the junction
+function brgAlong(coords, fromEnd) {
+  const c = fromEnd ? coords.slice().reverse() : coords; if (!c || c.length < 2) return null;
+  const a = { lat: c[0][1], lng: c[0][0] }; let b = null;
+  for (let i = 1; i < c.length; i++) { b = { lat: c[i][1], lng: c[i][0] }; if (dist(a, b) > 40) break; }
+  const k = Math.cos(a.lat * Math.PI / 180), br = (Math.atan2((b.lng - a.lng) * k, b.lat - a.lat) * 180 / Math.PI + 360) % 360;
+  return fromEnd ? (br + 180) % 360 : br;
+}
+function fixTurns(r) {
+  r.legs.forEach(l => l.steps.forEach((st, i) => {
+    const m = st.maneuver; if (!/^(turn|new name|continue|end of road|merge|notification)$/.test(m.type) || i === 0) return;
+    const bIn = brgAlong(l.steps[i - 1].geometry?.coordinates, true), bOut = brgAlong(st.geometry?.coordinates, false);
+    if (bIn == null || bOut == null) return;
+    const d = ((bOut - bIn + 540) % 360) - 180, a = Math.abs(d), side = d > 0 ? 'right' : 'left';
+    m.modifier = a < (m.type === 'turn' ? 12 : 22) ? 'straight' : a < 50 ? 'slight ' + side : a < 135 ? side : a < 165 ? 'sharp ' + side : 'uturn';
+    if (m.modifier === 'uturn' && m.type !== 'continue' && m.type !== 'turn') m.modifier = 'sharp ' + side;
+  }));
+  return r;
 }
 // Extra alternatives: route through a point to the left / right of the main route, keep the ones that are really different
 function mergeLegs(r) {
@@ -631,7 +651,7 @@ async function addViaAlts(main, brg) {
       const url = `${OSRM}${ax},${ay};${vx.toFixed(6)},${vy.toFixed(6)};${bx},${by}?overview=full&geometries=geojson&steps=true&continue_straight=true${brg ? brg + ';' : ''}`;
       const j = await (await fetch(url)).json();
       if (routes[0] !== mine || j.code !== 'Ok' || !j.routes.length) continue;
-      const r = mergeLegs(j.routes[0]);
+      const r = fixTurns(mergeLegs(j.routes[0]));
       if (r.duration > main.duration * 1.45 || r.legs[0].steps.some(st => st.maneuver.modifier === 'uturn')) continue;
       const pts = r.geometry.coordinates.filter((_, i) => i % 4 === 0), tol = 30 / pxToM(my);
       const shared = pts.filter(([x, y]) => { const P = proj(y, x); return mainP.some(Q => Math.abs(P.x - Q.x) < tol && Math.abs(P.y - Q.y) < tol); }).length / pts.length;
