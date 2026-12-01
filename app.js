@@ -735,6 +735,10 @@ function parseMax(t) {
   if (/mph$/.test(v)) return Math.round(parseInt(v) * 1.609);
   return { 'GE:urban': 60, 'GE:rural': 90, 'GE:motorway': 110, 'GE:living_street': 20, walk: 20 }[v] || null;
 }
+// Big towns: always "in a settlement" (60), whatever the street pattern around you looks like
+const TOWNS = [[41.63, 41.86, 44.66, 45.03], [41.50, 41.58, 44.94, 45.08], [41.57, 41.69, 41.55, 41.70], [42.22, 42.30, 42.63, 42.76], [41.96, 42.01, 44.07, 44.15], [42.48, 42.54, 41.83, 41.91]]; // Tbilisi, Rustavi, Batumi, Kutaisi, Gori, Zugdidi
+const inTown = p => TOWNS.some(([a, b, c, d]) => p.lat > a && p.lat < b && p.lng > c && p.lng < d);
+function townCap(v, hw, p) { return v && p && inTown(p) && hw !== 'motorway' && v > 80 ? 80 : v; }
 function defaultLimit(hw, urban) {
   if (hw === 'motorway') return 110;
   if (hw === 'living_street') return 20;
@@ -796,7 +800,7 @@ function tileLimit(p) {
     const rank = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'service'];
     roads.sort((a, b) => rank.indexOf(a.properties.class) - rank.indexOf(b.properties.class));
     const hw = TILE_HW[roads[0].properties.class];
-    const urban = map.queryRenderedFeatures(box(160)).filter(f => f.sourceLayer === 'building').length >= 8;
+    const urban = inTown(p) || map.queryRenderedFeatures(box(160)).filter(f => f.sourceLayer === 'building').length >= 8;
     return tileLimVal = defaultLimit(hw, urban);
   } catch { return tileLimVal = null; }
 }
@@ -820,7 +824,7 @@ function limitNear(p, hdg, moving) {
     }
   }
   if (!bw) return null;
-  return bw.tag || defaultLimit(bw.hw, isUrban(p, P));
+  return townCap(bw.tag, bw.hw, p) || defaultLimit(bw.hw, inTown(p) || isUrban(p, P));
 }
 function showLimit() { const v = camLimit || roadLimit; $('lim').hidden = !v; $('lim').textContent = v || ''; }
 const SNAP_M = 30;
