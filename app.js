@@ -266,7 +266,7 @@ const fmtClock = s => new Date(Date.now() + s * 1000).toLocaleTimeString('ka-GE'
 /* ---------- Smooth movement: glide arrow + map between GPS fixes ---------- */
 const anim = { from: null, to: null, t0: 0, dur: 1000, lastFix: 0, raf: 0, lastFrame: 0, cur: null, fFrom: 0, fTo: 0, lastGrad: 0 };
 const lerpAng = (a, b, k) => a + ((((b - a) % 360) + 540) % 360 - 180) * k;
-function navZoom(kmh) { return (kmh == null ? 16.5 : kmh < 35 ? 17.3 : kmh < 70 ? 16.8 : kmh < 100 ? 16.3 : 15.8) + zoomBias + (view === '3d' ? 0.4 : 0); }
+function navZoom(kmh) { return (kmh == null || kmh < 35 ? 16.5 : kmh < 70 ? 16.2 : kmh < 100 ? 15.8 : 15.4) + zoomBias + (view === '3d' ? 0 : 0.3); } // owner's choice: city 16.5 in 3D, a bit wider when fast
 let pitchTarget = 0, doneFrac = 0, shownFrac = 0;
 // Already-driven part of the route turns grey (line-gradient over the route's length)
 const routeGrad = f => ['step', ['line-progress'], '#7d8796', Math.max(1e-6, f), '#2f7bff'];
