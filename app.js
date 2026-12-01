@@ -635,8 +635,8 @@ async function destTargets(d) {
   if (d.tgtFor === d.lat + ',' + d.lng) return d.tgts;
   d.tgtFor = d.lat + ',' + d.lng; d.tgts = null;
   try {
-    const js = await Promise.race([overpassPost(`[out:json][timeout:8];(way(around:120,${d.lat.toFixed(6)},${d.lng.toFixed(6)})["highway"~"^(${STREET_HW})$"];way(around:40,${d.lat.toFixed(6)},${d.lng.toFixed(6)})["building"]["addr:street"];);out tags geom;`), new Promise((_, rj) => setTimeout(() => rj(0), 3500))]);
-    const bld = js.elements.find(w => w.tags && w.tags.building && w.tags['addr:street']);
+    const js = await Promise.race([overpassPost(`[out:json][timeout:8];(way(around:120,${d.lat.toFixed(6)},${d.lng.toFixed(6)})["highway"~"^(${STREET_HW})$"];way(around:40,${d.lat.toFixed(6)},${d.lng.toFixed(6)})["building"]["addr:street"];)->.r;is_in(${d.lat.toFixed(6)},${d.lng.toFixed(6)})->.a;way(pivot.a)["addr:street"]->.p;(.r;.p;);out tags geom;`), new Promise((_, rj) => setTimeout(() => rj(0), 3500))]);
+    const bld = js.elements.find(w => w.tags && !w.tags.highway && w.tags['addr:street']); // the building or the whole site (TV centre, mall, hospital) the pin is in
     const want = [...new Set([...stem(d.addr), ...stem(d.name), ...stem(bld && bld.tags['addr:street'])])];
     const P = proj(d.lat, d.lng), m = pxToM(d.lat), c = [];
     for (const w of js.elements) {
