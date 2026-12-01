@@ -86,6 +86,7 @@ const map = new maplibregl.Map({
   attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, fadeDuration: 150
 });
 window.gnMap = map; // for debugging
+try { document.getElementById('appVer').textContent = 'ვერსია ' + (([...document.scripts].map(x => x.src).find(x => /app\.js\?v=/.test(x)) || '').match(/v=(\d+)/) || [])[1]; } catch {}
 window.gnPos = (lat, lng, speed, hdg, acc = 5) => onPos({ coords: { latitude: lat, longitude: lng, speed, heading: hdg, accuracy: acc } }, true); // testing hook
 window.gnDest = (...a) => setDestination(...a); window.gnNav = () => ({ offLine, me, route, routing, mk: meMarker && meMarker.getLngLat(), done: shownFrac }); // testing hooks
 map.keyboard.disableRotation(); // touch: drag, pinch-zoom, two-finger rotate and tilt all work
@@ -601,8 +602,9 @@ async function setDestination(lat, lng, name, addr = '', exact = false) {
     });
   } else destMarker.setLngLat([lng, lat]);
   const tok = ++destTok;
-  if (!exact) findEntrance(lat, lng).then(e => { // in the background: if the building has a mapped entrance, re-route to the door
+  if (!exact) findEntrance(lat, lng).then(async e => { // in the background: if the building has a mapped entrance, re-route to the door
     if (!e || tok !== destTok || !me || dist(e, { lat, lng }) < 20) return;
+    if (await destTarget(dest)) return; // the address street is right there: arrive at the front, not at a yard-side door
     dest = { lat: e.lat, lng: e.lng, name, addr }; destMarker.setLngLat([e.lng, e.lat]);
     toast(e.main ? 'მარშრუტი მთავარ შესასვლელამდე' : 'მარშრუტი შესასვლელამდე'); calcRoute(false);
   }).catch(() => {});
@@ -1004,7 +1006,7 @@ function updateNav() {
   $('eMin').textContent = fmtTime(dur);
   $('eKm').textContent = fmtDist(rem);
   batLive(energyKWh(steps, Math.min(stepIdx, steps.length - 1), Math.min(1, d / Math.max(next.distance, 1))));
-  if (next.maneuver.type === 'arrive' && d < 30) { toast('მიხვედით!', 5000); clearAll(); }
+  if ((next.maneuver.type === 'arrive' && d < 30) || (dest && dist(me, dest) < 45 && (me.speed || 0) < 6)) { say(['arrive'], 2); toast('მიხვედით!', 5000); clearAll(); } // next to the pin = arrived, whatever side the route ends
 }
 
 /* ---------- Audio: beeps now; user-recorded Georgian clips go here later ---------- */
