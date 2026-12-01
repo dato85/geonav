@@ -1324,7 +1324,7 @@ async function loadChargers() {
       out.push({ lat: p.lat, lng: p.lng, name: t.name || t.operator || t.brand || 'დამტენი', op: t.operator || t.brand || '', plugs, src: 'osm' });
     });
   } catch (e) { toast('OSM დამტენები ვერ ჩაიტვირთა'); }
-  const key = store.get('ocmKey');
+  const key = store.get('ocmKey') || 'abe5754e-75ef-449d-bff3-bd36e001ce21'; // owner's free Open Charge Map key
   if (key) try {
     const c = store.get('ocm_chargers');
     let list = c && Date.now() - c.t < 864e5 ? c.d : null;
