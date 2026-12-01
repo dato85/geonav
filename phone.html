@@ -254,14 +254,17 @@ if (pair) {
     sT = setTimeout(() => search(q), 350);
   });
   $('dq').addEventListener('keydown', e => { if (e.key === 'Enter') { const q = $('dq').value.trim(); clearTimeout(sT); fromText(q).then(ok => { if (!ok && q) search(q); }); $('dq').blur(); } });
-  $('dq').addEventListener('paste', () => setTimeout(async () => { const q = $('dq').value.trim(); if (!q) return; clearTimeout(sT); if (await fromText(q)) autoSend(); else search(q); }, 50)); // pasted a link: find it and send it
+  $('dq').addEventListener('paste', e => { const cd = e.clipboardData, extra = cd ? [cd.getData('text/uri-list'), cd.getData('URL')].filter(Boolean).join('\n') : ''; setTimeout(async () => { const q = [$('dq').value.trim(), extra].filter(Boolean).join('\n'); if (!q) return; clearTimeout(sT); if (await fromText(q)) autoSend(); else search(q); }, 50); }); // pasted a link: find it and send it
   $('paste').onclick = async () => {
     let t = '';
     try { t = await navigator.clipboard.readText(); } catch {}
-    if (!t.trim() && navigator.clipboard.read) try { // iPhone: a place shared from a maps app can sit in the clipboard as a link or rich text only
-      for (const it of await navigator.clipboard.read()) for (const ty of ['text/plain', 'text/uri-list', 'text/html']) if (!t.trim() && it.types.includes(ty)) {
-        t = await (await it.getType(ty)).text(); if (ty === 'text/html') { const d = document.createElement('div'); d.innerHTML = t; t = (d.innerText || '') + ' ' + [...d.querySelectorAll('a[href]')].map(a => a.href).join(' '); }
+    if (!parseLoc(t) && !/https?:\/\//.test(t) && navigator.clipboard.read) try { // iPhone: a shared link often sits in the clipboard as a title ("Route link") + the link as a separate URL / rich text
+      const all = [t];
+      for (const it of await navigator.clipboard.read()) for (const ty of ['text/uri-list', 'text/plain', 'text/html']) if (it.types.includes(ty)) {
+        let x = await (await it.getType(ty)).text(); if (ty === 'text/html') { const d = document.createElement('div'); d.innerHTML = x; x = (d.innerText || '') + ' ' + [...d.querySelectorAll('a[href]')].map(a => a.href).join(' '); }
+        if (x && !all.includes(x)) all.push(x);
       }
+      t = all.join('\n');
     } catch {}
     if (!t.trim()) { $('dMsg').textContent = 'ვერ ჩავსვი. ველს თითი დიდხანს დააჭირე → Paste (ჩასმა).'; $('dq').focus(); return; }
     $('dq').value = t; if (!(await fromText(t))) { if (t.trim()) search(t.trim()); else $('dMsg').textContent = 'ბუფერი ცარიელია'; }
