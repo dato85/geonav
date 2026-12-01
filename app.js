@@ -600,6 +600,9 @@ async function calcRoute(fit, reroute) {
     const j = await (await fetch(url, { signal: ac.signal })).json();
     if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code);
     routes = j.routes.map(fixTurns);
+    // OSRM has no traffic and over-rates fast roads (e.g. the embankment): in town, take the clearly shorter way when it is almost as quick
+    const b0 = routes[0], sh = routes.reduce((a, r) => r.duration <= b0.duration * 1.15 && r.distance < a.distance ? r : a, b0);
+    if (sh !== b0 && sh.distance < b0.distance * 0.92) routes = [sh, ...routes.filter(r => r !== sh)];
     selectRoute(0, fit && !resumeNav);
     if (resumeNav) $('startNav').click(); // reopened during a trip: carry on straight away
     if (reroute) { toast('მარშრუტი გადაითვალა', 3000); say(['reroute'], 2); }
