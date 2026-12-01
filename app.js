@@ -452,7 +452,12 @@ cont.addEventListener('wheel', () => { userTouch = true; clearTimeout(wheelT); w
 function userMoved(e) {
   if (!e.originalEvent || !follow) return;
   follow = false; $('locate').classList.toggle('on', false); // no camera changes here: they would cancel the gesture
-  if (navigating) { clearTimeout(resumeT); resumeT = setTimeout(() => { if (navigating && !follow && !userTouch) setFollow(true); }, 15000); }
+  clearTimeout(resumeT);
+  if (navigating) resumeT = setTimeout(() => { if (navigating && !follow && !userTouch) setFollow(true); }, 15000);
+  else resumeT = setTimeout(function back() { // just looking around (no route): after 20 s the map goes back to the car by itself
+    if (follow || navigating || dest) return; if (userTouch || (popup && popup.isOpen()) || !$('settings').hidden) { resumeT = setTimeout(back, 5000); return; }
+    setFollow(true); if (me) map.easeTo({ center: [me.lng, me.lat], zoom: Math.max(map.getZoom(), 17), duration: 800 });
+  }, 20000);
 }
 ['dragstart', 'zoomstart', 'rotatestart', 'pitchstart'].forEach(ev => map.on(ev, userMoved));
 /* ---------- Search (Nominatim, on submit only: max 1 request per second policy) ---------- */

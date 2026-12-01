@@ -366,3 +366,11 @@ body.day #man .main{background:#56606f}body.day #man .then{background:#4a5361}bo
 .tapcard .tc-go+.tc-go{margin-top:8px}
 #brand { position: fixed; left: 12px; bottom: 8px; z-index: 5; pointer-events: none; font: 600 13px/1 -apple-system, "Segoe UI", sans-serif; letter-spacing: .5px; color: rgba(255,255,255,.55); text-shadow: 0 1px 2px rgba(0,0,0,.6); }
 body.day #brand { color: rgba(0,0,0,.45); text-shadow: none; }
+/* Compact search panel when no route is shown */
+body:not(.route) #ov{width:min(330px,calc(100% - 112px));padding:10px;gap:8px}
+body:not(.route) #searchForm{height:46px;padding:0 12px;gap:8px}
+body:not(.route) #searchForm .ic{width:20px;height:20px}
+body:not(.route) #q{font-size:17px}
+.places{gap:8px}
+.pl{min-height:40px;font-size:15px;gap:7px;border-radius:12px}
+.pl svg{width:19px;height:19px}
