@@ -274,7 +274,7 @@ if (pair) {
   // iPhone: Apple's speech service has no Georgian, so use the keyboard's own mic (Gboard understands Georgian)
   if (!SR || ios) $('mic').onclick = () => {
     $('dq').focus();
-    $('dMsg').innerHTML = 'iPhone ქართულ ხმას ვერ ცნობს. ხმით მოძებნე <b>Google Maps</b>-ში 🎙, იქ დააჭირე <b>Share → Copy</b>, მერე აქ <b>„ბმულის ჩასმა“</b>.';
+    $('dMsg').innerHTML = 'ხმით: გახსენი <b>Google Maps</b> (ენა: ქართული), დააჭირე 🎙 და თქვი ადგილი, მერე <b>Share → GeoNav</b>. მანქანაში თავისით გადავა.';
   };
   else $('mic').onclick = () => {
     const r = new SR(); r.lang = 'ka-GE'; r.interimResults = false; r.maxAlternatives = 1;
