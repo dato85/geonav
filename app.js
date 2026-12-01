@@ -1673,8 +1673,8 @@ $('demoBtn').onclick = () => demo ? stopDemo() : startDemo();
 // all = every label; few = only useful places (malls, police, hospitals, fuel, stations…); off = none
 let poiMode = lite ? 'off' : store.get('poiMode', store.get('poisOn', true) === false ? 'off' : 'few');
 const POI_FEW = ['any',
-  ['match', ['get', 'class'], ['hospital', 'police', 'fuel', 'town_hall', 'railway', 'stadium', 'fire_station', 'college', 'attraction'], true, false],
-  ['match', ['get', 'subclass'], ['mall', 'department_store', 'hypermarket', 'wholesale', 'charging_station', 'marketplace', 'hospital', 'police', 'fuel', 'station'], true, false]];
+  ['match', ['get', 'class'], ['hospital', 'police', 'fuel', 'town_hall', 'stadium', 'fire_station', 'college', 'attraction'], true, false],
+  ['match', ['get', 'subclass'], ['mall', 'department_store', 'hypermarket', 'wholesale', 'charging_station', 'marketplace', 'hospital', 'police', 'fuel'], true, false]];
 function toExpr(f) { // old-style style filter → expression, so it can be combined with ours
   if (!Array.isArray(f)) return f;
   const [op, ...a] = f;
@@ -1694,8 +1694,9 @@ function applyPoiVis(fresh) {
   const st = map.getStyle(); if (!st || !st.layers) return;
   if (fresh) poiOrig.clear();
   for (const l of st.layers) if (/^poi_/.test(l.id)) {
-    map.setLayoutProperty(l.id, 'visibility', poiMode === 'off' ? 'none' : 'visible');
-    if (/^poi_transit/.test(l.id)) continue;
+    const transit = /^poi_transit/.test(l.id); // bus / metro / train stops: only in "all"
+    map.setLayoutProperty(l.id, 'visibility', poiMode === 'off' || (transit && poiMode === 'few') ? 'none' : 'visible');
+    if (transit) continue;
     if (!poiOrig.has(l.id)) poiOrig.set(l.id, map.getFilter(l.id) || null);
     const o = poiOrig.get(l.id);
     try { map.setFilter(l.id, poiMode === 'few' ? (o ? ['all', toExpr(o), POI_FEW] : POI_FEW) : o); } catch { map.setLayoutProperty(l.id, 'visibility', poiMode === 'off' ? 'none' : 'visible'); }
