@@ -775,6 +775,12 @@ function parseMax(t) {
 const TOWNS = [[41.63, 41.86, 44.66, 45.03], [41.50, 41.58, 44.94, 45.08], [41.57, 41.69, 41.55, 41.70], [42.22, 42.30, 42.63, 42.76], [41.96, 42.01, 44.07, 44.15], [42.48, 42.54, 41.83, 41.91]]; // Tbilisi, Rustavi, Batumi, Kutaisi, Gori, Zugdidi
 const inTown = p => TOWNS.some(([a, b, c, d]) => p.lat > a && p.lat < b && p.lng > c && p.lng < d);
 function townCap(v, hw, p) { return v && p && inTown(p) && hw !== 'motorway' && v > 80 ? 80 : v; }
+// Roads where the sign is not the town default and OSM has no maxspeed yet (tell us more and they go here)
+function knownLimit(t) {
+  const n = [t.name, t['name:ka'], t['name:en'], t['name:ru']].filter(Boolean).join(' ');
+  if (/^(trunk|primary|secondary)/.test(t.highway || '') && /სანაპირო|embankment|набережная/i.test(n)) return 70; // Tbilisi embankments (Mtkvari, both banks)
+  return null;
+}
 function defaultLimit(hw, urban) {
   if (hw === 'motorway') return 110;
   if (hw === 'living_street') return 20;
@@ -807,7 +813,7 @@ async function loadLimitsAround(p, kmh) {
       const g = w.geometry.map(q => proj(q.lat, q.lon)), t = w.tags || {};
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
       for (const q of g) { if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; }
-      limWays.set(w.id, { hw: t.highway, tag: parseMax(t), pts: g, bb: { x0, x1, y0, y1 } });
+      limWays.set(w.id, { hw: t.highway, tag: parseMax(t) || knownLimit(t), pts: g, bb: { x0, x1, y0, y1 } });
     }
     if (limWays.size > 6000) { const P = proj(p.lat, p.lng); for (const [id, w] of limWays) if (Math.abs(w.bb.x0 - P.x) > 30000 || Math.abs(w.bb.y0 - P.y) > 30000) limWays.delete(id); }
   } catch (e) { limRetry = Date.now(); }
