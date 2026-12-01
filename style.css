@@ -74,8 +74,8 @@ body.nav #spd{left:16px;right:auto;bottom:124px}
 .cam{background:var(--red);border-radius:8px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;border:3px solid #fff}
 .cam svg{width:18px;height:18px}
 .cam.user{background:#f59e0b}
-.dest{width:40px;height:40px;border-radius:50%;background:#fff;display:grid;place-items:center;box-shadow:0 3px 10px #0008}
-.dest::after{content:"";width:20px;height:20px;border-radius:50%;background:#e5484d}
+.dest{width:26px;height:34px;cursor:grab;filter:drop-shadow(0 2px 3px #0009)}
+.dest svg{width:100%;height:100%;display:block}
 .maplibregl-popup-content{background:var(--pop);color:var(--t);border-radius:14px;padding:14px 18px;font-size:17px;line-height:1.45;box-shadow:0 8px 24px #0009}
 .maplibregl-popup-tip{display:none}
 .maplibregl-popup-close-button{font-size:26px;width:36px;height:36px;color:var(--m);right:2px;top:2px}

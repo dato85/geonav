@@ -541,8 +541,9 @@ async function setDestination(lat, lng, name, addr = '', exact = false) {
   dest = { lat, lng, name };
   closePop();
   if (!destMarker) {
-    const el = document.createElement('div'); el.className = 'dest';
-    destMarker = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([lng, lat]).addTo(map);
+    const el = document.createElement('div'); el.className = 'dest'; // a slim pin: blue like the route, white dot, tip on the exact spot
+    el.innerHTML = '<svg viewBox="0 0 26 34"><path d="M13 33C13 33 2 20.5 2 12.5a11 11 0 0 1 22 0C24 20.5 13 33 13 33z" fill="#1f5fd6" stroke="#fff" stroke-width="2"/><circle cx="13" cy="12.5" r="4.2" fill="#fff"/></svg>';
+    destMarker = new maplibregl.Marker({ element: el, draggable: true, anchor: 'bottom' }).setLngLat([lng, lat]).addTo(map);
     destMarker.on('dragend', () => { // fine-tune the destination by dragging the pin
       if (!dest) return; const ll = destMarker.getLngLat();
       dest = { lat: ll.lat, lng: ll.lng, name: dest.name }; calcRoute(false);
