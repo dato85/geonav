@@ -604,7 +604,7 @@ async function setDestination(lat, lng, name, addr = '', exact = false) {
   const tok = ++destTok;
   if (!exact) findEntrance(lat, lng).then(async e => { // in the background: if the building has a mapped entrance, re-route to the door
     if (!e || tok !== destTok || !me || dist(e, { lat, lng }) < 20) return;
-    if (await destTarget(dest)) return; // the address street is right there: arrive at the front, not at a yard-side door
+    if (await destTargets(dest)) return; // the address street is right there: arrive at the front, not at a yard-side door
     dest = { lat: e.lat, lng: e.lng, name, addr }; destMarker.setLngLat([e.lng, e.lat]);
     toast(e.main ? 'მარშრუტი მთავარ შესასვლელამდე' : 'მარშრუტი შესასვლელამდე'); calcRoute(false);
   }).catch(() => {});
@@ -622,23 +622,29 @@ let routes = [];
 // Where the car should stop for this pin: on the street of the address (the front), not on whatever lane is nearest (often the back yard)
 const STREET_HW = 'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link';
 const stem = t => (t || '').toLowerCase().replace(/ქუჩა|გამზირი|ჩიხი|შესახვევი|ხეივანი|სანაპირო|street|st\.|avenue|ave\.|lane|улица|ул\.|проспект/g, ' ').replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(w => w.length > 2 && !/^\d/.test(w));
-async function destTarget(d) {
-  if (d.tgtFor === d.lat + ',' + d.lng) return d.tgt;
-  d.tgtFor = d.lat + ',' + d.lng; d.tgt = null;
+// Candidate stopping points next to the pin: the closest spot on each nearby street (address street first). Routing tries them all
+// and keeps the quickest, so a divided road or one-way never sends you round the block to reach the "other" side.
+async function destTargets(d) {
+  if (d.tgtFor === d.lat + ',' + d.lng) return d.tgts;
+  d.tgtFor = d.lat + ',' + d.lng; d.tgts = null;
   try {
-    const js = await Promise.race([overpassPost(`[out:json][timeout:8];(way(around:90,${d.lat.toFixed(6)},${d.lng.toFixed(6)})["highway"~"^(${STREET_HW})$"];way(around:40,${d.lat.toFixed(6)},${d.lng.toFixed(6)})["building"]["addr:street"];);out tags geom;`), new Promise((_, rj) => setTimeout(() => rj(0), 3500))]);
+    const js = await Promise.race([overpassPost(`[out:json][timeout:8];(way(around:120,${d.lat.toFixed(6)},${d.lng.toFixed(6)})["highway"~"^(${STREET_HW})$"];way(around:40,${d.lat.toFixed(6)},${d.lng.toFixed(6)})["building"]["addr:street"];);out tags geom;`), new Promise((_, rj) => setTimeout(() => rj(0), 3500))]);
     const bld = js.elements.find(w => w.tags && w.tags.building && w.tags['addr:street']);
-    const want = new Set([...stem(d.addr), ...stem(d.name), ...stem(bld && bld.tags['addr:street'])]);
-    const P = proj(d.lat, d.lng), m = pxToM(d.lat); let best = Infinity, bp = null;
+    const want = [...new Set([...stem(d.addr), ...stem(d.name), ...stem(bld && bld.tags['addr:street'])])];
+    const P = proj(d.lat, d.lng), m = pxToM(d.lat), c = [];
     for (const w of js.elements) {
       if (!w.tags || !w.tags.highway || !w.geometry) continue;
       const g = w.geometry.map(q => proj(q.lat, q.lon)), nm = stem([w.tags.name, w.tags['name:ka'], w.tags['name:en'], w.tags['name:ru']].join(' '));
-      const match = nm.some(x => [...want].some(y => x.startsWith(y.slice(0, 5)) || y.startsWith(x.slice(0, 5))));
-      for (let i = 1; i < g.length; i++) { const c = closestOnSeg(P, g[i - 1], g[i]); let dd = pdist(P, c) * m; if (match) dd -= 1000; if (dd < best) { best = dd; bp = c; } }
+      const match = nm.some(x => want.some(y => x.startsWith(y.slice(0, 5)) || y.startsWith(x.slice(0, 5))));
+      let best = Infinity, bp = null;
+      for (let i = 1; i < g.length; i++) { const q = closestOnSeg(P, g[i - 1], g[i]), dd = pdist(P, q) * m; if (dd < best) { best = dd; bp = q; } }
+      if (bp && best < (match ? 120 : 70)) c.push({ ...unproj(bp), gap: best, match });
     }
-    if (bp && best < 0) { d.tgt = unproj(bp); } // only when the address street is found next to the pin
+    c.sort((a, b) => (a.match ? a.gap - 1000 : a.gap) - (b.match ? b.gap - 1000 : b.gap));
+    const out = []; for (const x of c) if (!out.some(o => dist(o, x) < 15)) out.push(x); // one point per street side
+    d.tgts = out.length ? out.slice(0, 3) : null;
   } catch {}
-  return d.tgt;
+  return d.tgts;
 }
 async function calcRoute(fit, reroute) {
   if (!me || !dest) return;
@@ -648,13 +654,19 @@ async function calcRoute(fit, reroute) {
   try {
     // when driving, start the new route in the direction you are already going (no U-turn suggestions)
     const brg = navigating && (me.speed || 0) > 2 ? `&bearings=${Math.round(heading) % 360},60;` : '';
-    const tg = (await destTarget(dest)) || dest;
-    const url = `${OSRM}${me.lng},${me.lat};${tg.lng.toFixed(6)},${tg.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true&alternatives=${reroute ? 'false' : '3'}${brg}`;
+    const tgs = (await destTargets(dest)) || [{ lat: dest.lat, lng: dest.lng, gap: 0, match: true }];
+    const path = (tg, alts) => `${me.lng},${me.lat};${tg.lng.toFixed(6)},${tg.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true&alternatives=${alts}${brg}`;
     if (reroute) { setSrc('alts', FC()); setSrc('altlbl', FC()); }
-    const ask = base => fetch(base + url.slice(OSRM.length), { signal: ac.signal }).then(r => r.json()).then(j => { if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code); return j; });
-    const j = await Promise.any([ask(OSRM), ask(OSRM2)]).catch(e => { throw (e.errors && e.errors.find(x => x.name !== 'AbortError')) || (e.errors && e.errors[0]) || e; });
+    const ask = (base, q) => fetch(base + q, { signal: ac.signal }).then(r => r.json()).then(j => { if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code); return j; });
+    const both = q => Promise.any([ask(OSRM, q), ask(OSRM2, q)]);
+    const extra = tgs.slice(1).map(tg => both(path(tg, 'false')).then(j => ({ r: j.routes[0], tg })).catch(() => null));
+    const j = await both(path(tgs[0], reroute ? 'false' : '3')).catch(e => { throw (e.errors && e.errors.find(x => x.name !== 'AbortError')) || (e.errors && e.errors[0]) || e; });
     if (routingAC !== ac) return; // a newer request replaced this one
     routes = j.routes.map(fixTurns);
+    // the other street sides: keep one if it is clearly quicker (cost = driving time + a little for the walk from where you stop)
+    const anyM = tgs.some(t => t.match), cost = (r, tg) => r.duration + tg.gap * 0.6 + (tg.match || !anyM ? 0 : 90);
+    let bestC = cost(routes[0], tgs[0]);
+    for (const x of await Promise.all(extra)) if (x && cost(x.r, x.tg) < bestC - 15) { bestC = cost(x.r, x.tg); routes = [fixTurns(x.r), ...routes.filter(r => r !== routes[0])]; }
     // OSRM has no traffic and over-rates fast roads (e.g. the embankment): in town, take the clearly shorter way when it is almost as quick
     if (!navigating) { // only when planning: never swap the road under you while driving
       const b0 = routes[0], sh = routes.reduce((a, r) => r.duration <= b0.duration * 1.15 && r.distance < a.distance ? r : a, b0);
