@@ -1101,10 +1101,17 @@ document.querySelectorAll('#chgR button').forEach(b => b.onclick = () => { chgR 
 /* ---------- Battery at arrival: you type the % once, the app subtracts what the drive uses ---------- */
 const CARS = { sr: { cap: 55, k: 1.0 }, lr: { cap: 72, k: 1.03 }, pf: { cap: 72, k: 1.08 } }; // usable kWh, consumption factor
 let bat = store.get('bat', null), batCar = store.get('batCar', 'sr'), batWarned = false;
-function whPerKm(kmh) { // rough Model 3 consumption: rolling + air drag + heating/AC spread over the distance
-  const v = Math.max(kmh || 0, 10), m = new Date().getMonth(), cold = m >= 10 || m <= 2;
-  return (105 + 0.0065 * v * v + (cold ? 1500 : 500) / v) * CARS[batCar].k;
+// Calibrated on the owner's own car: town ~1% per 3–4 km (3 in heavy traffic), highway ~1% per 4–5 km, more above 100 km/h
+function pctPerKm(kmh) {
+  const v = kmh || 0;
+  if (v < 20) return 1 / 3.1;                          // stop-and-go
+  if (v < 60) return 1 / (3.1 + (v - 20) / 40 * 0.6);  // town: 3.1 → 3.7 km per 1%
+  if (v < 90) return 1 / (3.7 + (v - 60) / 30 * 0.8);  // → 4.5 km per 1%
+  if (v <= 100) return 1 / 4.5;
+  return 1 / Math.max(3.2, 4.5 - (v - 100) * 0.04);  // fast highway: drag grows
 }
+function whPerKm(kmh) { return pctPerKm(kmh) * CARS[batCar].cap * 10; } // % of the battery → Wh, so the rest of the maths is unchanged
+
 function batNow() {
   if (!bat || Date.now() - bat.t > 12 * 3600e3) return null; // older than 12 h: the car may have been charged
   return bat.pct - bat.used / CARS[batCar].cap * 100;
