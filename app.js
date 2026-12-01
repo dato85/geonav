@@ -700,7 +700,7 @@ async function destTargets(d) {
   return d.tgts;
 }
 // TomTom (free key): how long each route takes in today's traffic. OSRM keeps giving the turns; TomTom re-times the same line.
-const TT_KEY = '';
+const TT_KEY = '6be032f6-3960-4cc4-a8b9-345eefd24e9e'; // owner's free TomTom key (limit it to dato85.github.io in the TomTom dashboard)
 function ttKey() { return (store.get('ttKey', '') || TT_KEY).trim(); }
 async function trafficTimes(rs, signal) {
   const k = ttKey(); if (!k || !rs.length) return;
