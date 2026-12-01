@@ -1833,6 +1833,14 @@ function applyPoiVis(fresh) {
 }
 function setPoiMode(m) { poiMode = m; store.set('poiMode', m); applyPoiVis(); }
 document.querySelectorAll('#poiSeg button').forEach(b => b.onclick = () => setPoiMode(b.dataset.p));
+// Live traffic for Tbilisi: Waze's own live map (free, official embed) as a separate full-screen view
+$('wazeBtn').onclick = () => {
+  let c = me || map.getCenter(), z = 15;
+  if (route && !navigating) { const b = routeBounds(); c = { lat: (b.s + b.n) / 2, lng: (b.w + b.e) / 2 }; const span = Math.max(b.n - b.s, (b.e - b.w) * Math.cos(c.lat * Math.PI / 180)); z = Math.max(11, Math.min(16, Math.round(Math.log2(0.9 / Math.max(span, 1e-4)) + 8))); }
+  $('wazeFrame').src = `https://embed.waze.com/iframe?zoom=${z}&lat=${c.lat.toFixed(5)}&lon=${(c.lng ?? c.lon).toFixed(5)}`;
+  $('wazeView').hidden = false;
+};
+$('wazeClose').onclick = () => { $('wazeView').hidden = true; $('wazeFrame').src = 'about:blank'; };
 $('poiBtn').onclick = () => { setPoiMode(poiMode === 'all' ? 'few' : 'all'); toast(poiMode === 'all' ? 'ყველა სახელი ჩანს' : 'მხოლოდ მთავარი ადგილები'); };
 // Live traffic: TomTom key (free) pasted once, kept only on this device
 const trafUi = () => { const k = ttKey(); $('trafTg').classList.toggle('on', !!k && store.get('traffic2', false)); $('ttKeyIn').value = store.get('ttKey', ''); $('ttState').textContent = k ? 'გასაღები ჩასმულია ✓' : 'გასაღები არ არის'; };
