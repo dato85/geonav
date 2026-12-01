@@ -281,7 +281,7 @@ if (pair) {
   const autoSend = () => { let n = 0; const t = setInterval(() => { // a single clear place (link / coordinates): send it; a list of search results: you pick
       if (!$('pick').hidden && pick) { clearInterval(t); $('send').click(); } else if (++n > 40 || (!$('res').hidden && $('res').querySelector('li[data-i]'))) clearInterval(t);
     }, 500); };
-  if (go === 'clip') { // Shortcut copied the shared place to the clipboard: iPhone only lets the page read it after one tap
+  if (/^(.*go=)?clip\W*$/i.test(go)) { // Shortcut copied the shared place to the clipboard: iPhone only lets the page read it after one tap
     history.replaceState(null, '', location.pathname + location.hash);
     const b = $('paste'); b.className = 'big'; b.textContent = '📋 დააჭირე: ადგილის ჩასმა და მანქანაში გაგზავნა';
     $('dMsg').textContent = 'დააჭირე ზემოთ ღილაკს, მერე „Paste“-ს (ან „ჩასმა“-ს).';
