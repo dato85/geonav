@@ -22,6 +22,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--t);font-family:"
 #results{list-style:none;margin:0;padding:0;max-height:55vh;overflow:auto}
 #results li{padding:14px 6px;font-size:20px;border-bottom:1px solid var(--line);cursor:pointer}
 #results li:last-child{border-bottom:0}
+#results li.rhead{font-size:15px;color:var(--m);cursor:default;padding:8px 6px}
 #results li:active{background:var(--s2)}
 #results li small{display:block;color:var(--m);font-size:15px;margin-top:3px}
 #dstBox{display:flex;flex-direction:column;gap:14px}

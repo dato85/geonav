@@ -229,8 +229,17 @@ async function search(q, alt) {
 if (pair) {
   $('dst').hidden = false;
   try { navigator.geolocation.getCurrentPosition(p => here = { lat: p.coords.latitude, lng: p.coords.longitude }, () => {}, { maximumAge: 600000, timeout: 8000 }); } catch {}
+  const showRecent = () => {
+    const rc = JSON.parse(localStorage.getItem('gnRecent') || '[]'); if ($('dq').value.trim() || !rc.length) return;
+    const ul = $('res'); ul.hidden = false; $('pick').hidden = true;
+    ul.innerHTML = '<li style="background:none;color:var(--m);font-size:14px;cursor:default;padding:4px 2px">🕘 ბოლო მისამართები</li>' + rc.map((x, i) => `<li data-r="${i}">${esc(x.name)}<small>${esc(x.addr || '')}</small></li>`).join('');
+    ul.querySelectorAll('li[data-r]').forEach(li => li.onclick = () => showPick(rc[+li.dataset.r]));
+  };
+  $('dq').addEventListener('focus', showRecent);
+  showRecent();
   $('dq').addEventListener('input', () => {
     clearTimeout(sT); const q = $('dq').value.trim(); $('dMsg').textContent = '';
+    if (!q) { showRecent(); return; }
     if (parseLoc(q) || /https?:\/\//.test(q)) { fromText(q); return; }
     if (q.length < 3) { $('res').hidden = true; return; }
     sT = setTimeout(() => search(q), 350);
@@ -266,6 +275,8 @@ if (pair) {
       let n = 0; for (let i = 0; i < 12 && n === 0; i++) { n = await dlink.send(msg, true); if (!n) await new Promise(r => setTimeout(r, 500)); }
       if (!n) throw 0;
       for (let i = 0; i < 2; i++) { await new Promise(r => setTimeout(r, 900)); await dlink.send(msg, true); }
+      const rc = JSON.parse(localStorage.getItem('gnRecent') || '[]').filter(x => x.name !== msg.name);
+      rc.unshift({ lat: msg.lat, lng: msg.lng, name: msg.name, addr: msg.addr, x: msg.x }); localStorage.setItem('gnRecent', JSON.stringify(rc.slice(0, 5)));
       b.textContent = '✓ გაიგზავნა'; $('dMsg').textContent = 'მანქანაში მარშრუტი მაშინვე აიგება. თუ მანქანა ახლა გამორთულია, ჩართვისას აიგება (2 საათის განმავლობაში).';
     } catch { b.disabled = false; b.textContent = '🚗 მანქანაში გაგზავნა'; $('dMsg').textContent = 'ვერ გაიგზავნა. ინტერნეტი შეამოწმე და თავიდან სცადე.'; }
   };

@@ -450,7 +450,7 @@ let sugT = 0, sugN = 0;
 $('q').addEventListener('input', () => {
   clearTimeout(sugT);
   const q = $('q').value.trim();
-  if (q.length < 3) { if (!q) $('results').hidden = true; return; }
+  if (q.length < 3) { if (!q) { $('results').hidden = true; showRecent(); } return; }
   sugT = setTimeout(async () => {
     const my = ++sugN, c = me || map.getCenter();
     try {
@@ -537,7 +537,26 @@ async function findEntrance(lat, lng) {
   return best ? { lat: best.lat, lng: best.lon, main: best.tags.entrance === 'main' } : null;
 }
 let dragHint = store.get('dragHint', 0), destTok = 0;
+// Last 5 destinations: shown when you tap the empty search box
+function addRecent(lat, lng, name, addr) {
+  const r = store.get('recent', []).filter(x => dist(x, { lat, lng }) > 60 && x.name !== name);
+  r.unshift({ lat: +lat.toFixed(6), lng: +lng.toFixed(6), name: String(name || '').slice(0, 80), addr: String(addr || '').slice(0, 120) });
+  store.set('recent', r.slice(0, 5));
+}
+function showRecent() {
+  const r = store.get('recent', []), ul = $('results');
+  if ($('q').value.trim() || !r.length) return;
+  ul.innerHTML = '<li class="rhead">🕘 ბოლო მისამართები</li>'; ul.hidden = false;
+  for (const x of r) {
+    const li = document.createElement('li'); li.innerHTML = `${esc(x.name)}<small>${esc(x.addr)}</small>`;
+    li.onclick = () => { ul.hidden = true; $('q').blur(); setDestination(x.lat, x.lng, x.name, x.addr, true); };
+    ul.appendChild(li);
+  }
+}
+$('q').addEventListener('focus', showRecent);
+$('q').addEventListener('click', showRecent);
 async function setDestination(lat, lng, name, addr = '', exact = false) {
+  if (!resumeNav) addRecent(lat, lng, name, addr);
   dest = { lat, lng, name };
   closePop();
   if (!destMarker) {
