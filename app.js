@@ -1390,8 +1390,11 @@ let batK = store.get('batK', 1);
 function whPerKm(kmh) {
   const v = kmh || 0;
   const w = v < 15 ? 172 : v < 40 ? 172 - (v - 15) / 25 * 12 : v < 70 ? 160 - (v - 40) / 30 * 18 : v <= 95 ? 142 : 142 + (v - 95) * 2.6; // 4.9 km / 16 min town drive = 167.6 Wh/km on the car
-  return w * CARS[batCar].k * batK;
+  return w * CARS[batCar].k * batK * climK();
 }
+// Calibrated in winter (~5° outside, heating 22°, seat + wheel heating). Mild weather needs less, hot summer (A/C) a bit less than winter.
+let outT = null;
+function climK() { const t = outT; if (t == null) return 1; return t <= 5 ? 1 + (5 - Math.max(t, -10)) * 0.012 : t <= 18 ? 1 - (t - 5) / 13 * 0.12 : t <= 26 ? 0.88 : Math.min(0.96, 0.88 + (t - 26) * 0.01); }
 
 function batNow() {
   if (!bat || Date.now() - bat.t > 12 * 3600e3) return null; // older than 12 h: the car may have been charged
@@ -1506,7 +1509,7 @@ function wxBadge() {
   if (!wx || !wx.current) return;
   const c = wx.current;
   $('wxI').innerHTML = wxIcon(c.weather_code, c.is_day);
-  $('wxT').textContent = Math.round(c.temperature_2m) + '°';
+  $('wxT').textContent = Math.round(c.temperature_2m) + '°'; outT = c.temperature_2m;
   $('wxW').hidden = !(wxRoute && wxRoute.warn.length);
   $('wx').hidden = false;
 }
