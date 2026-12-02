@@ -414,11 +414,16 @@ function onPos(p, sim) {
     const sn = snapToRoute(me);
     me.off = sn.d;
     const agree = me.agree = course == null || Math.abs(((sn.bearing - course) % 360 + 540) % 360 - 180) < 50; // driving along the line, not across it
-    if (offLine ? sn.d < 12 && agree : sn.d > SNAP_M || (sn.d > 12 && !agree && (me.speed || 0) > 3)) offLine = !offLine; // turning off: let go of the line at once
-    if (!offLine) { me.lat = sn.lat; me.lng = sn.lng; heading = sn.bearing; doneFrac = sn.frac; lastSeg = sn.seg; }
+    const fresh = Date.now() - rerouteAt < 8000; // just switched to a new route: give it a few seconds before calling you "off" again (no flip-flop)
+    if (offLine ? sn.d < 12 && agree : fresh ? sn.d > 45 || (sn.d > 22 && !agree && (me.speed || 0) > 3) : sn.d > SNAP_M || (sn.d > 12 && !agree && (me.speed || 0) > 3)) offLine = !offLine; // turning off: let go of the line at once
+    if (!offLine) {
+      me.lat = sn.lat; me.lng = sn.lng; doneFrac = sn.frac; lastSeg = sn.seg;
+      const back = course != null && Math.abs(((sn.bearing - course) % 360 + 540) % 360 - 180) > 100; // snapped onto a bit going the other way: trust your real direction
+      heading = back ? heading : (lerpAng(heading, sn.bearing, 0.6) % 360 + 360) % 360;
+    }
     else {
       const rs = snapToRoads(me, course);
-      if (rs) { me.lat = rs.lat; me.lng = rs.lng; if ((me.speed || 0) > 2) heading = rs.bearing; }
+      if (rs) { me.lat = rs.lat; me.lng = rs.lng; if ((me.speed || 0) > 2) heading = (lerpAng(heading, rs.bearing, 0.5) % 360 + 360) % 360; }
       else if (prev && dist(prev, me) < 40) { me.lat = prev.lat + (me.lat - prev.lat) * 0.7; me.lng = prev.lng + (me.lng - prev.lng) * 0.7; } // damp sideways GPS jumps
     }
   } else if (!demo && (me.speed || 0) > 3 && course != null) { // driving without a route: keep the arrow on the street too (GPS can sit a lane or a pavement off)
@@ -612,6 +617,7 @@ map.on('contextmenu', e => longPress(e.lngLat));
   map.on('touchend', cancel); map.on('touchcancel', cancel); map.on('dragstart', cancel); map.on('zoomstart', cancel); map.on('rotatestart', cancel);
 }
 /* ---------- Routing (OSRM) ---------- */
+let rerouteAt = 0, rerouteTimes = [];
 let resumeNav = false, route = null, dest = null, stepIdx = 0, lastReroute = 0, offCount = 0, routing = false, routingAC = null, routingRe = false;
 // A building's main entrance (OSM entrance=main/yes) near the found point, so the route ends at the door, not the back street
 async function findEntrance(lat, lng) {
@@ -738,7 +744,13 @@ async function calcRoute(fit, reroute) {
     const brg = navigating && (me.speed || 0) > 2 ? `&bearings=${Math.round(heading) % 360},60;` : '';
     const tgs = (!dest.fixed && await destTargets(dest)) || [{ lat: dest.lat, lng: dest.lng, gap: 0, match: true }];
     const vias = (dest.via || []).map(v => `${v.lng.toFixed(6)},${v.lat.toFixed(6)};`).join('');
-    const path = (tg, alts) => `${me.lng},${me.lat};${vias}${tg.lng.toFixed(6)},${tg.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true&alternatives=${vias ? 'false&continue_straight=true' : alts}${brg ? brg + ';'.repeat((dest.via || []).length) : ''}`;
+    let o = me;
+    if (reroute && navigating && (me.speed || 0) > 3) { // the answer takes ~1–2 s: start the new route where you will be by then, on your road
+      const ahead = Math.min(60, me.speed * 2.5), k = Math.cos(me.lat * Math.PI / 180), h = heading * Math.PI / 180;
+      const q = { lat: me.lat + Math.cos(h) * ahead / 111320, lng: me.lng + Math.sin(h) * ahead / (111320 * k) };
+      const rs = snapToRoads(q, heading); o = rs || q;
+    }
+    const path = (tg, alts) => `${o.lng},${o.lat};${vias}${tg.lng.toFixed(6)},${tg.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true&alternatives=${vias ? 'false&continue_straight=true' : alts}${brg ? brg + ';'.repeat((dest.via || []).length) : ''}`;
     if (reroute) { setSrc('alts', FC()); setSrc('altlbl', FC()); }
     const ask = (base, q) => fetch(base + q, { signal: ac.signal }).then(r => r.json()).then(j => { if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.message || j.code); return j; });
     const both = q => Promise.any([ask(OSRM, q), ask(OSRM2, q)]);
@@ -770,7 +782,7 @@ async function calcRoute(fit, reroute) {
     }
     selectRoute(0, fit && !resumeNav);
     if (resumeNav) $('startNav').click(); // reopened during a trip: carry on straight away
-    if (reroute) { dimRoute(false); toast('ახალი მარშრუტი', 2000); say(['reroute'], 0); }
+    if (reroute) { dimRoute(false); rerouteAt = Date.now(); toast('ახალი მარშრუტი', 2000); say(['reroute'], 0); }
     if (!reroute && routes.length < 3 && !(dest.via || []).length) setTimeout(() => addViaAlts(routes[0], brg), 300); // OSRM often gives no alternatives: look for more in the background
   } catch (err) { if (routingAC !== ac) return; toast('მარშრუტი ვერ მოიძებნა: ' + (err.name === 'AbortError' ? 'ინტერნეტი ნელია' : err.message), 4000); if (reroute) lastReroute = Date.now() - 3000; }
   finally { clearTimeout(to); if (routingAC === ac) { routing = false; routingAC = null; routingRe = false; } }
@@ -1161,8 +1173,10 @@ function updateNav() {
   const off = me.off ?? distToRoute(me);
   offCount = (off > OFF_ROUTE_M || (offLine && off > 20) || (off > 16 && me.agree === false && (me.speed || 0) > 3)) && me.acc < 60 ? offCount + 1 : 0; // driving across/away from the line counts too // 2 fixes in a row off the line (~2 s) = you turned off
   const quick = offLine && off > 22 && (me.speed || 0) > 3 && me.agree === false; // clearly driving another road: don't wait for a 2nd fix
-  if ((offCount >= 2 || (quick && offCount >= 1)) && !(routing && routingRe) && Date.now() - lastReroute > 4000) {
-    lastReroute = Date.now(); offCount = 0; calcRoute(false, true); return;
+  rerouteTimes = rerouteTimes.filter(t => Date.now() - t < 15000);
+  const gap = rerouteTimes.length >= 2 ? 8000 : 4000;
+  if ((offCount >= 2 || (quick && offCount >= 1)) && !(routing && routingRe) && Date.now() - lastReroute > gap && Date.now() - rerouteAt > 3000) {
+    lastReroute = Date.now(); rerouteTimes.push(lastReroute); offCount = 0; calcRoute(false, true); return;
   }
   dimRoute(offLine);
   if (dest && dest.via && dest.via.length && dist(me, dest.via[0]) < 60) { dest.via.shift(); drawVias(); } // passed your point
