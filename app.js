@@ -421,6 +421,9 @@ function onPos(p, sim) {
       if (rs) { me.lat = rs.lat; me.lng = rs.lng; if ((me.speed || 0) > 2) heading = rs.bearing; }
       else if (prev && dist(prev, me) < 40) { me.lat = prev.lat + (me.lat - prev.lat) * 0.7; me.lng = prev.lng + (me.lng - prev.lng) * 0.7; } // damp sideways GPS jumps
     }
+  } else if (!demo && (me.speed || 0) > 3 && course != null) { // driving without a route: keep the arrow on the street too (GPS can sit a lane or a pavement off)
+    const rs = snapToRoads(me, course);
+    if (rs && dist(rs, me) < 18) { me.lat = rs.lat; me.lng = rs.lng; }
   }
   if (!meMarker) {
     const el = document.createElement('div'); el.className = 'car'; el.innerHTML = carSvg();
@@ -1121,11 +1124,11 @@ function tileWays() {
   } catch {}
   return tileRoads;
 }
-function snapToRoads(p, course) {
-  return snapToWays(limWays.values(), p, course) || snapToWays(tileWays(), p, course);
+function snapToRoads(p, course) { // the exact OSM roads first; the map's drawn roads only as a tighter fallback
+  return snapToWays(limWays.values(), p, course, 25) || snapToWays(tileWays(), p, course, limWays.size ? 12 : 20);
 }
-function snapToWays(ways, p, course) {
-  const P = proj(p.lat, p.lng), m = pxToM(p.lat), tol = 25 / m;
+function snapToWays(ways, p, course, tolM = 25) {
+  const P = proj(p.lat, p.lng), m = pxToM(p.lat), tol = tolM / m;
   let best = Infinity, bp = null, bb = 0;
   for (const w of ways) {
     const b = w.bb; if (P.x < b.x0 - tol || P.x > b.x1 + tol || P.y < b.y0 - tol || P.y > b.y1 + tol) continue;
