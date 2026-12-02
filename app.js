@@ -21,7 +21,7 @@ const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 const OSRM = 'https://router.project-osrm.org/route/v1/driving/';
 const OSRM2 = 'https://routing.openstreetmap.de/routed-car/route/v1/driving/'; // second free OSRM server: ask both, take whichever answers first
 const OCM = 'https://api.openchargemap.io/v3/poi/';
-const CAM_WARN_M = 150, OFF_ROUTE_M = 35, CHG_NEAR_ROUTE_M = 500;
+const CAM_WARN_M = 200, OFF_ROUTE_M = 35, CHG_NEAR_ROUTE_M = 500;
 
 const $ = id => document.getElementById(id);
 const store = {
@@ -644,6 +644,7 @@ async function setDestination(lat, lng, name, addr = '', exact = false) {
   if (fix) { lat = fix.to.lat; lng = fix.to.lng; exact = true; setTimeout(() => toast('შენი შენახული მისასვლელი', 3000), 800); }
   const appr = store.get('destApproach', []).find(a => dist(a.from, orig) < 80); // your usual way in
   dest = { lat, lng, name, addr, orig, fixed: !!fix, via: appr ? [appr.via] : [] }; drawVias();
+  $('pinReset').hidden = !fix;
   closePop();
   if (!destMarker) {
     const el = document.createElement('div'); el.className = 'dest'; // a slim pin: blue like the route, white dot, tip on the exact spot
@@ -658,7 +659,7 @@ function moveDestHere(ll) { // the pin goes here and is remembered for this dest
       const o = dest.orig || { lat: dest.lat, lng: dest.lng };
       dest = { lat: ll.lat, lng: ll.lng, name: dest.name, addr: dest.addr, orig: o, fixed: true };
       const fx = store.get('destFix', []).filter(f => dist(f.from, o) > 80); fx.unshift({ from: { lat: +o.lat.toFixed(6), lng: +o.lng.toFixed(6) }, to: { lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6) } });
-      store.set('destFix', fx.slice(0, 50)); toast('📌 პინი აქ გადავიტანე და დავიმახსოვრე', 3500);
+      store.set('destFix', fx.slice(0, 50)); toast('📌 პინი აქ გადავიტანე და დავიმახსოვრე. შეცდომით? ↺ პინი თავიდან', 4000); $('pinReset').hidden = false;
       calcRoute(false);
 }
 async function setDestRest(lat, lng, name, addr, exact, orig) {
@@ -1102,11 +1103,31 @@ function snapToRoute(p) {
   return { lat: ll.lat, lng: ll.lng, d: best * pxToM(p.lat), bearing: bearing(a, b), seg: bi - 1, frac: (cum[bi - 1] + pdist(pts[bi - 1], bp)) / tot };
 }
 // Off the blue line: keep the arrow on the real street you are driving (OSM roads around you), not on the old route
+// The map's own road lines (already on screen, no download): used when the road list from OSM is not loaded yet
+let tileRoads = null, tileRoadsAt = 0;
+function tileWays() {
+  if (tileRoads && Date.now() - tileRoadsAt < 4000) return tileRoads;
+  tileRoadsAt = Date.now(); tileRoads = [];
+  try {
+    for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: 'transportation' })) {
+      const c = f.properties.class || ''; if (/path|rail|ferry|aeroway|transit|pier|track|bridge_rail/.test(c)) continue;
+      const lines = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [];
+      for (const ln of lines) {
+        if (ln.length < 2) continue; const pts = ln.map(([x, y]) => proj(y, x));
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const q of pts) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+        tileRoads.push({ hw: c === 'service' ? 'service' : c, pts, bb: { x0, x1, y0, y1 } });
+      }
+    }
+  } catch {}
+  return tileRoads;
+}
 function snapToRoads(p, course) {
-  if (!limWays.size) return null;
+  return snapToWays(limWays.values(), p, course) || snapToWays(tileWays(), p, course);
+}
+function snapToWays(ways, p, course) {
   const P = proj(p.lat, p.lng), m = pxToM(p.lat), tol = 25 / m;
   let best = Infinity, bp = null, bb = 0;
-  for (const w of limWays.values()) {
+  for (const w of ways) {
     const b = w.bb; if (P.x < b.x0 - tol || P.x > b.x1 + tol || P.y < b.y0 - tol || P.y > b.y1 + tol) continue;
     for (let i = 1; i < w.pts.length; i++) {
       const A = w.pts[i - 1], B = w.pts[i], c = closestOnSeg(P, A, B); let d = pdist(P, c);
@@ -1136,7 +1157,8 @@ function updateNav() {
   if (Date.now() - lastLayerRedraw > 60000) { lastLayerRedraw = Date.now(); drawChargers(); drawCams(); }
   const off = me.off ?? distToRoute(me);
   offCount = (off > OFF_ROUTE_M || (offLine && off > 20) || (off > 16 && me.agree === false && (me.speed || 0) > 3)) && me.acc < 60 ? offCount + 1 : 0; // driving across/away from the line counts too // 2 fixes in a row off the line (~2 s) = you turned off
-  if (offCount >= 2 && !(routing && routingRe) && Date.now() - lastReroute > 4000) {
+  const quick = offLine && off > 22 && (me.speed || 0) > 3 && me.agree === false; // clearly driving another road: don't wait for a 2nd fix
+  if ((offCount >= 2 || (quick && offCount >= 1)) && !(routing && routingRe) && Date.now() - lastReroute > 4000) {
     lastReroute = Date.now(); offCount = 0; calcRoute(false, true); return;
   }
   dimRoute(offLine);
@@ -1942,8 +1964,15 @@ $('plHome').onclick = () => goPlace('home');
 $('plWork').onclick = () => goPlace('work');
 $('saveHome').onclick = () => savePlace('home');
 $('saveWork').onclick = () => savePlace('work');
-$('clearHome').onclick = () => { localStorage.removeItem('place_home'); drawPlaces(); toast('სახლი წაიშალა'); };
-$('clearWork').onclick = () => { localStorage.removeItem('place_work'); drawPlaces(); toast('სამსახური წაიშალა'); };
+// Undo a moved pin: forget the saved entrance (and the usual way in) for this destination, back to where it was
+$('pinReset').onclick = () => {
+  if (!dest) return; const o = dest.orig || dest, near = a => dist(a.from, o) > 80;
+  store.set('destFix', store.get('destFix', []).filter(near)); store.set('destApproach', store.get('destApproach', []).filter(near));
+  toast('პინი თავდაპირველ ადგილზე დავაბრუნე', 3000); setDestination(o.lat, o.lng, dest.name, dest.addr, true);
+};
+const forgetFixNear = p => { if (!p) return; const far = a => dist(a.from, p) > 80 && dist(a.to || a.via || a.from, p) > 80; store.set('destFix', store.get('destFix', []).filter(far)); store.set('destApproach', store.get('destApproach', []).filter(far)); };
+$('clearHome').onclick = () => { forgetFixNear(store.get('place_home')); localStorage.removeItem('place_home'); drawPlaces(); toast('სახლი წაიშალა'); };
+$('clearWork').onclick = () => { forgetFixNear(store.get('place_work')); localStorage.removeItem('place_work'); drawPlaces(); toast('სამსახური წაიშალა'); };
 drawPlaces();
 
 loadCams();
