@@ -423,7 +423,7 @@ function onPos(p, sim) {
     }
   } else if (!demo && (me.speed || 0) > 3 && course != null) { // driving without a route: keep the arrow on the street too (GPS can sit a lane or a pavement off)
     const rs = snapToRoads(me, course);
-    if (rs && dist(rs, me) < 18) { me.lat = rs.lat; me.lng = rs.lng; }
+    if (rs && dist(rs, me) < 32) { me.lat = rs.lat; me.lng = rs.lng; if (Math.abs(((rs.bearing - course) % 360 + 540) % 360 - 180) < 30) heading = rs.bearing; }
   }
   if (!meMarker) {
     const el = document.createElement('div'); el.className = 'car'; el.innerHTML = carSvg();
@@ -1125,7 +1125,7 @@ function tileWays() {
   return tileRoads;
 }
 function snapToRoads(p, course) { // the exact OSM roads first; the map's drawn roads only as a tighter fallback
-  return snapToWays(limWays.values(), p, course, 25) || snapToWays(tileWays(), p, course, limWays.size ? 12 : 20);
+  return snapToWays(limWays.values(), p, course, 32) || snapToWays(tileWays(), p, course, 30);
 }
 function snapToWays(ways, p, course, tolM = 25) {
   const P = proj(p.lat, p.lng), m = pxToM(p.lat), tol = tolM / m;
@@ -1136,7 +1136,7 @@ function snapToWays(ways, p, course, tolM = 25) {
       const A = w.pts[i - 1], B = w.pts[i], c = closestOnSeg(P, A, B); let d = pdist(P, c);
       if (d > tol) continue;
       let sb = (Math.atan2(B.x - A.x, A.y - B.y) * 180 / Math.PI + 360) % 360;
-      if (course != null) { const diff = Math.abs(((sb - course) % 360 + 540) % 360 - 180); if (diff > 90) sb = (sb + 180) % 360; if (Math.min(diff, 180 - diff) > 35) d += 12 / m; }
+      if (course != null) { const diff = Math.abs(((sb - course) % 360 + 540) % 360 - 180); if (diff > 90) sb = (sb + 180) % 360; if (Math.min(diff, 180 - diff) > 35) d += 25 / m; }
       if (w.hw === 'service') d += 5 / m;
       if (d < best) { best = d; bp = c; bb = sb; }
     }
