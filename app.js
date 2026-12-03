@@ -993,7 +993,8 @@ let projCache = { r: null, pts: [] };
 let roadLimit = null, camLimit = null;
 // Georgian law: settlements 60, outside settlements 90, motorway 110, living street 20. OSM tag wins when present.
 function parseMax(t) {
-  const v = (t.maxspeed || '').trim();
+  const fb = [t['maxspeed:forward'], t['maxspeed:backward']].map(x => parseInt(x)).filter(x => x > 0);
+  const v = (t.maxspeed || (fb.length ? String(Math.max(...fb)) : '')).trim();
   if (/^\d+$/.test(v)) return +v;
   if (/mph$/.test(v)) return Math.round(parseInt(v) * 1.609);
   return { 'GE:urban': 60, 'GE:rural': 90, 'GE:motorway': 110, 'GE:living_street': 20, walk: 20 }[v] || null;
@@ -1006,6 +1007,12 @@ function townCap(v, hw, p) { return v && p && inTown(p) && hw !== 'motorway' && 
 function knownLimit(t) {
   const n = [t.name, t['name:ka'], t['name:en'], t['name:ru']].filter(Boolean).join(' ');
   if (/^(trunk|primary|secondary)/.test(t.highway || '') && /სანაპირო|embankment|набережная/i.test(n)) return 70; // Tbilisi embankments (Mtkvari, both banks)
+  // Tbilisi main roads signed above the town 60 (city speed-control list): Kakheti highway 80, Aghmashenebeli alley 80, Gldani bridges road 70
+  if (/^(motorway|trunk|primary|secondary)/.test(t.highway || '')) {
+    if (/აღმაშენებლის ხეივ|aghmashenebeli al|агмашенебели аллея/i.test(n)) return 80;
+    if (/კახეთის (გზატკეცილ|ტრასა)|kakheti (highway|road)|кахетинское шоссе/i.test(n)) return 80;
+    if (/ბალანჩინ|შეშელიძ|balanchin|sheshelidze/i.test(n)) return 70;
+  }
   return null;
 }
 function defaultLimit(hw, urban) {
@@ -1040,7 +1047,7 @@ async function loadLimitsAround(p, kmh) {
       const g = w.geometry.map(q => proj(q.lat, q.lon)), t = w.tags || {};
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
       for (const q of g) { if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; }
-      limWays.set(w.id, { hw: t.highway, tag: parseMax(t) || knownLimit(t), pts: g, bb: { x0, x1, y0, y1 } });
+      limWays.set(w.id, { id: w.id, name: t['name:ka'] || t.name || '', hw: t.highway, tag: parseMax(t) || knownLimit(t), pts: g, bb: { x0, x1, y0, y1 } });
     }
     if (limWays.size > 6000) { const P = proj(p.lat, p.lng); for (const [id, w] of limWays) if (Math.abs(w.bb.x0 - P.x) > 30000 || Math.abs(w.bb.y0 - P.y) > 30000) limWays.delete(id); }
   } catch (e) { limRetry = Date.now(); }
@@ -1093,8 +1100,30 @@ function limitNear(p, hdg, moving) {
     }
   }
   if (!bw) return null;
+  limWay = bw;
+  const fx = limFixOf(bw); if (fx) return fx; // you told us the real limit on this street
   return townCap(bw.tag, bw.hw, p) || defaultLimit(bw.hw, inTown(p) || isUrban(p, P));
 }
+// Wrong limit on a street? Tap the sign, pick the real one: remembered for the whole street (same name), or this piece of road
+let limWay = null; const LIMFIX = store.get('limFix', {});
+const limKey = w => w.name ? 'n:' + w.name + ':' + (w.hw || '').replace(/_link$/, '') : 'w:' + w.id;
+const limFixOf = w => LIMFIX[limKey(w)] || LIMFIX['w:' + w.id] || null;
+function pickLimit() {
+  if (!limWay) { toast('ქუჩა ჯერ ვერ ვიცანი, ცოტა გაიარე და ისევ სცადე', 3000); return; }
+  const old = document.getElementById('limPick'); if (old) { old.remove(); return; }
+  const el = document.createElement('div'); el.id = 'limPick'; el.className = 'card';
+  el.innerHTML = `<div class="lp-t">რამდენია დაშვებული აქ${limWay.name ? ': ' + esc(limWay.name) : ''}?</div><div class="lp-b">${[20, 30, 40, 50, 60, 70, 80, 90, 110].map(v => `<button class="btn" data-v="${v}">${v}</button>`).join('')}</div>${limFixOf(limWay) ? '<button class="btn lp-r" data-v="0">↺ ავტომატური</button>' : ''}`;
+  el.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const v = +b.dataset.v, k = limKey(limWay);
+    delete LIMFIX['w:' + limWay.id]; if (v) LIMFIX[k] = v; else delete LIMFIX[k];
+    store.set('limFix', LIMFIX); el.remove();
+    roadLimit = v || null; if (me) roadLimit = limitNear(me, heading, false) || roadLimit; showLimit();
+    toast(v ? `დავიმახსოვრე: ${limWay.name || 'ამ გზაზე'} ${v} კმ/სთ` : 'ავტომატურ ლიმიტზე დავაბრუნე', 3000);
+  };
+  document.body.appendChild(el); setTimeout(() => el.isConnected && el.remove(), 15000);
+}
+$('lim').onclick = pickLimit;
 function showLimit() { const v = camLimit || roadLimit; $('lim').hidden = !v; $('lim').textContent = v || ''; }
 const SNAP_M = 30;
 const pxToM = lat => 40075016 * Math.cos(lat * Math.PI / 180) / WS;

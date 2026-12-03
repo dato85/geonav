@@ -375,3 +375,10 @@ body:not(.route) #q{font-size:17px}
 .pl{min-height:40px;font-size:15px;gap:7px;border-radius:12px}
 .pl svg{width:19px;height:19px}
 
+
+#lim{cursor:pointer;pointer-events:auto}
+#limPick{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:2500;padding:14px;display:flex;flex-direction:column;gap:10px;max-width:calc(100% - 24px)}
+#limPick .lp-t{font-size:17px;font-weight:700;text-align:center}
+#limPick .lp-b{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+#limPick .lp-b .btn{width:58px;height:58px;border-radius:50%;border:5px solid #e5484d;background:#fff;color:#111;font-size:20px;font-weight:800}
+#limPick .lp-r{min-height:48px}
