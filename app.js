@@ -1421,7 +1421,8 @@ async function overpass(key, q) {
   const c = store.get(key);
   if (c && Date.now() - c.t < 864e5) return c.d;
   const body = `[out:json][timeout:60];(${q});out center tags;`;
-  const d = (await overpassPost(body)).elements.filter(e => e.lat != null || e.center).map(e => ({ id: e.type + e.id, lat: e.lat ?? e.center.lat, lng: e.lon ?? e.center.lon, tags: e.tags || {} }));
+  let raw; try { raw = await overpassPost(body); } catch (e) { if (c && c.d) return c.d; throw e; } // servers busy: yesterday's list is still good
+  const d = raw.elements.filter(e => e.lat != null || e.center).map(e => ({ id: e.type + e.id, lat: e.lat ?? e.center.lat, lng: e.lon ?? e.center.lon, tags: e.tags || {} }));
   store.set(key, { t: Date.now(), d });
   return d;
 }
@@ -1447,29 +1448,36 @@ function addUserChg(p, name) {
   toastAction('⚡ დამტენი დაემატა და დავიმახსოვრე', 'გაუქმება', () => removeUserChg(c.id));
 }
 function removeUserChg(id) { userChgs = userChgs.filter(c => c.id !== id); chgChanged(); toast('დამტენი წაიშალა'); }
+let chgRetry = 0;
 async function loadChargers() {
   if (chargers) return chargers;
-  const out = [];
+  const out = []; let failed = 0;
   try {
     (await overpass('osm_chargers', `nwr["amenity"="charging_station"](${bb});`)).forEach(p => {
       const t = p.tags;
       const plugs = Object.keys(t).filter(k => /^socket:[^:]+$/.test(k)).map(k => k.slice(7).replace(/_/g, ' ')).join(', ');
       out.push({ lat: p.lat, lng: p.lng, name: t.name || t.operator || t.brand || 'დამტენი', op: t.operator || t.brand || '', plugs, src: 'osm' });
     });
-  } catch (e) { toast('OSM დამტენები ვერ ჩაიტვირთა'); }
+  } catch (e) { failed++; }
   const key = store.get('ocmKey') || 'abe5754e-75ef-449d-bff3-bd36e001ce21'; // owner's free Open Charge Map key
   if (key) try {
     const c = store.get('ocm_chargers');
-    let list = c && Date.now() - c.t < 864e5 ? c.d : null;
+    let list = c && Date.now() - c.t < 864e5 ? c.d : null, r = null;
     if (!list) {
-      const r = await fetch(`${OCM}?output=json&countrycode=GE&maxresults=5000&compact=true&verbose=false&key=${encodeURIComponent(key)}`);
-      if (!r.ok) throw new Error('OCM ' + r.status);
+      try { r = await fetch(`${OCM}?output=json&countrycode=GE&maxresults=5000&compact=true&verbose=false&key=${encodeURIComponent(key)}`); } catch {}
+      if (!r || !r.ok) { if (c && c.d) list = c.d; else throw new Error('OCM ' + (r && r.status)); } // offline / busy: use the last list
+    }
+    if (!list) {
       list = (await r.json()).map(p => ({ lat: p.AddressInfo.Latitude, lng: p.AddressInfo.Longitude, name: p.AddressInfo.Title, op: '', plugs: (p.Connections || []).map(c => c.PowerKW ? c.PowerKW + ' kW' : '').filter(Boolean).join(', '), src: 'ocm' }));
       store.set('ocm_chargers', { t: Date.now(), d: list });
     }
     list.forEach(p => { if (!out.some(o => dist(o, p) < 60)) out.push(p); }); // skip duplicates of OSM points
-  } catch (e) { toast('Open Charge Map ვერ ჩაიტვირთა'); }
+  } catch (e) { failed++; }
   if (chargers) return chargers; // loaded meanwhile by another call
+  if (failed && chgRetry < 5) { // a free server was busy: quietly try again in a minute (the map keeps what it has meanwhile)
+    chgRetry++; setTimeout(() => { chargers = null; drawChargers(); }, 60000 * chgRetry);
+    if (!out.length) toast('დამტენების სერვერი ახლა დაკავებულია, წუთში თავიდან ვცდი', 4000);
+  } else if (!failed) chgRetry = 0;
   return chargers = [...out, ...userChgPts()];
 }
 const ptF = (p, props) => ({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } });
