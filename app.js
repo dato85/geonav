@@ -530,9 +530,14 @@ function kbSetShift(v) {
 function openKb() {
   const k = $('kbd');
   if (!k.children.length) {
-    k.innerHTML = KB_ROWS.map((r, i) => `<div class="kr${i ? '' : ' num'}">${i === 3 ? '<button type="button" class="w shk" data-k="SH">⇧</button>' : ''}${[...r].map(ch => `<button type="button" data-k="${ch}">${ch}${KB_SH[ch] ? `<i>${KB_SH[ch]}</i>` : ''}</button>`).join('')}${i === 3 ? '<button type="button" class="w" data-k="BS">⌫</button>' : ''}</div>`).join('')
+    k.innerHTML = KB_ROWS.map((r, i) => `<div class="kr${i ? '' : ' num'}">${i === 3 ? '<button type="button" class="w shk" data-k="SH">⇧ შიფტი</button>' : ''}${[...r].map(ch => `<button type="button" data-k="${ch}">${ch}${KB_SH[ch] ? `<i>${KB_SH[ch]}</i>` : ''}</button>`).join('')}${i === 3 ? '<button type="button" class="w bs" data-k="BS">← წაშლა</button>' : ''}</div>`).join('')
       + '<div class="kr"><button type="button" class="x" data-k="X">✕ დახურვა</button><button type="button" class="w" data-k=",">,</button><button type="button" class="sp" data-k=" ">ჰარი</button><button type="button" class="w" data-k="-">-</button><button type="button" class="go" data-k="GO">🔍 ძებნა</button></div>';
-    k.addEventListener('pointerdown', e => e.preventDefault()); // keep the search box from opening the car's own keyboard
+    let rep = 0; const stopRep = () => { clearTimeout(rep); clearInterval(rep); };
+    k.addEventListener('pointerdown', e => { // keep the search box from opening the car's own keyboard
+      e.preventDefault();
+      if (e.target.closest('[data-k="BS"]')) { stopRep(); rep = setTimeout(() => { rep = setInterval(() => { const q = $('q'); q.value = q.value.slice(0, -1); q.dispatchEvent(new Event('input')); }, 90); }, 450); } // hold to delete fast
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => k.addEventListener(ev, stopRep));
     k.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
       const key = b.dataset.k, q = $('q');
