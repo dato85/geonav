@@ -958,7 +958,7 @@ function clearAll() {
 $('clearRoute').onclick = clearAll;
 $('startNav').onclick = () => {
   if (!route) { toast('ჯერ მარშრუტი არ არის'); return; }
-  navigating = true; zoomBias = 0; document.body.classList.add('nav'); drawChargers(); drawCams(); lastLayerRedraw = Date.now();
+  navigating = true; zoomBias = 0; paceReset(); document.body.classList.add('nav'); drawChargers(); drawCams(); lastLayerRedraw = Date.now();
   drawAlts(); closePop();
   $('man').hidden = $('eta').hidden = false;
   follow = false; setFollow(true); unlockAudio(); if (!resumeNav) say(['start'], 0); resumeNav = false;
@@ -1220,6 +1220,22 @@ function showChargerAhead() {
   el.innerHTML = `<span class="ci">⚡</span><span><b>${d} მ</b> · ${esc(c.name || 'დამტენი')}${c.plugs ? ' · ' + esc(c.plugs) : ''}</span>`;
   el.hidden = false;
 }
+// Your own pace: over the last 5 min, how long you really took vs. what the route planned for the same metres.
+// Crawling in a jam → ratio 2–3 → the arrival time stretches; normal driving → ≈1. Smoothed, so a red light doesn't make it jump.
+let paceS = [], paceLast = null, paceK = 1;
+function paceReset() { paceS = []; paceLast = null; paceK = 1; }
+function pace(rate) {
+  const now = Date.now();
+  if (paceLast && now - paceLast.t > 400) {
+    const d = dist(paceLast, me), dt = (now - paceLast.t) / 1000;
+    if (dt <= 120 && d < 1500) paceS.push({ t: now, dt, plan: d * rate });
+    paceLast = { lat: me.lat, lng: me.lng, t: now };
+  } else if (!paceLast) paceLast = { lat: me.lat, lng: me.lng, t: now };
+  paceS = paceS.filter(s => now - s.t < 300e3);
+  let T = 0, P = 0; for (const s of paceS) { T += s.dt; P += s.plan; }
+  const want = T < 60 || P < 20 ? 1 : Math.min(4, Math.max(0.85, T / P)); // first minute: trust the plan
+  paceK += (want - paceK) * 0.15; return paceK;
+}
 function updateNav() {
   if (!route || !me) return;
   showChargerAhead();
@@ -1259,6 +1275,10 @@ function updateNav() {
   drawLanes(next, d);
   let rem = d, dur = d / Math.max(next.distance, 1) * next.duration;
   for (let i = stepIdx + 1; i < steps.length; i++) { rem += steps[i].distance; dur += steps[i].duration; }
+  { // stretch by your real pace: fully for the next 3 km (the jam you're in), half as much further on (it may clear)
+    const k = pace(next.duration / Math.max(next.distance, 1)), near = Math.min(1, 3000 / Math.max(rem, 1));
+    dur *= near * k + (1 - near) * (1 + (k - 1) * 0.5);
+  }
   $('eArr').textContent = fmtClock(dur);
   $('eMin').textContent = fmtTime(dur);
   $('eKm').textContent = fmtDist(rem);
