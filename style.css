@@ -382,3 +382,7 @@ body:not(.route) #q{font-size:17px}
 #limPick .lp-b{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 #limPick .lp-b .btn{width:58px;height:58px;border-radius:50%;border:5px solid #e5484d;background:#fff;color:#111;font-size:20px;font-weight:800}
 #limPick .lp-r{min-height:48px}
+
+#man .chga{background:#0f5132;font-size:17px}
+#man .chga .ci{font-size:20px}
+body.day #man .chga{background:#2f7d55}

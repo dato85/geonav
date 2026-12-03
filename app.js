@@ -90,7 +90,7 @@ const map = new maplibregl.Map({
 window.gnMap = map; // for debugging
 try { document.getElementById('appVer').textContent = 'ვერსია ' + (([...document.scripts].map(x => x.src).find(x => /app\.js\?v=/.test(x)) || '').match(/v=(\d+)/) || [])[1]; } catch {}
 window.gnPos = (lat, lng, speed, hdg, acc = 5) => onPos({ coords: { latitude: lat, longitude: lng, speed, heading: hdg, accuracy: acc } }, true); // testing hook
-window.gnDest = (...a) => setDestination(...a); window.gnNav = () => ({ offLine, me, route, routing, dest, recalc: () => calcRoute(false), vias: () => drawVias(), mk: meMarker && meMarker.getLngLat(), done: shownFrac }); // testing hooks
+window.gnDest = (...a) => setDestination(...a); window.gnNav = () => ({ offLine, me, route, routing, dest, navigating, setChargers: v => { chargers = v; }, recalc: () => calcRoute(false), vias: () => drawVias(), mk: meMarker && meMarker.getLngLat(), done: shownFrac }); // testing hooks
 map.keyboard.disableRotation(); // touch: drag, pinch-zoom, two-finger rotate and tilt all work
 let lvT = 0;
 map.on('moveend', () => { clearTimeout(lvT); lvT = setTimeout(() => { const c = map.getCenter(); store.set('lastView2', { lat: c.lat, lng: c.lng, z: Math.round(map.getZoom()) }); }, 2000); });
@@ -1196,8 +1196,32 @@ function dimRoute(on) { // old blue line fades while you drive off it
   if (on === routeDim) return; routeDim = on;
   try { Object.entries({ 'route-line': 1, 'route-casing': 1, 'route-ghost': 0.28 }).forEach(([id, o]) => map.getLayer(id) && map.setPaintProperty(id, 'line-opacity', on ? o * 0.3 : o)); } catch {}
 }
+// Chargers right on your route (≤ 40 m from the line), shown in the turn panel from 500 m before you reach them
+function chargersOnRoute() {
+  if (!chargers || !route) return [];
+  if (route.chgOn && route.chgOn.src === chargers) return route.chgOn.list;
+  const pts = routePts(), cum = projCache.cum, list = [];
+  for (const c of chargers) {
+    const P = proj(c.lat, c.lng), m = pxToM(c.lat); let best = Infinity, at = 0;
+    for (let i = 1; i < pts.length; i++) { const q = closestOnSeg(P, pts[i - 1], pts[i]), d = pdist(P, q); if (d < best) { best = d; at = cum[i - 1] + pdist(pts[i - 1], q); } }
+    if (best * m <= 40) list.push({ c, along: at * m });
+  }
+  list.sort((a, b) => a.along - b.along);
+  route.chgOn = { src: chargers, list }; return list;
+}
+function showChargerAhead() {
+  const el = $('chgAhead'); if (!navigating || offLine || !route || !me) { el.hidden = true; return; }
+  if (!chargers) { loadChargers().catch(() => {}); el.hidden = true; return; }
+  const pts = routePts(), tot = projCache.cum[projCache.cum.length - 1] || 1, mine = doneFrac * tot * pxToM(me.lat);
+  const nx = chargersOnRoute().find(x => x.along - mine > 15 && x.along - mine <= 500);
+  if (!nx) { el.hidden = true; return; }
+  const d = Math.round((nx.along - mine) / 10) * 10, c = nx.c;
+  el.innerHTML = `<span class="ci">⚡</span><span><b>${d} მ</b> · ${esc(c.name || 'დამტენი')}${c.plugs ? ' · ' + esc(c.plugs) : ''}</span>`;
+  el.hidden = false;
+}
 function updateNav() {
   if (!route || !me) return;
+  showChargerAhead();
   if (Date.now() - lastLayerRedraw > 60000) { lastLayerRedraw = Date.now(); drawChargers(); drawCams(); }
   const off = me.off ?? distToRoute(me);
   offCount = (off > OFF_ROUTE_M || (offLine && off > 20) || (off > 16 && me.agree === false && (me.speed || 0) > 3)) && me.acc < 60 ? offCount + 1 : 0; // driving across/away from the line counts too // 2 fixes in a row off the line (~2 s) = you turned off
