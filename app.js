@@ -592,10 +592,11 @@ map.on('click', async e => {
     addr = [a.road && a.road !== name ? a.road + (a.house_number ? ' ' + a.house_number : '') : '', a.suburb || a.city_district, a.city || a.town || a.village].filter(Boolean).join(', ');
   } catch { if (!name) name = 'არჩეული წერტილი'; }
   if (popup !== pop || !pop.isOpen()) return;
-  el.innerHTML = `<div class="tc-name"></div><div class="tc-addr"></div><button class="btn on tc-go">წასვლა</button>`;
+  el.innerHTML = `<div class="tc-name"></div><div class="tc-addr"></div><button class="btn on tc-go">წასვლა</button><button class="btn tc-go tc-chg">⚡ აქ დამტენია</button>`;
   el.querySelector('.tc-name').textContent = name;
   el.querySelector('.tc-addr').textContent = addr;
   el.querySelector('.tc-go').onclick = () => { closePop(); setDestination(at.lat, at.lng, name, addr); };
+  el.querySelector('.tc-chg').onclick = () => { closePop(); addUserChg(at, f ? name : ''); };
 });
 // Your own "go this way" points (tap a street while a route is shown): small white dots on the map
 let viaMarkers = [];
@@ -1406,6 +1407,24 @@ const bb = GE_BBOX.join(',');
 
 /* ---------- Chargers: locations from OSM + Open Charge Map ---------- */
 let chargers = null, chargersOn = store.get('chargersOn', true);
+// Chargers you add yourself (one you saw that the map doesn't have): kept on this device, shown in green with a ★, used by the 500 m alert too
+let userChgs = store.get('userChgs', []);
+const userChgPts = () => userChgs.map(c => ({ lat: c.lat, lng: c.lng, name: c.name || 'ჩემი დამტენი', op: '', plugs: c.kw ? c.kw + ' kW' : '', src: 'user', id: c.id }));
+function chgChanged() { // new array = route's charger list is rebuilt; redraw the map
+  if (chargers) chargers = [...chargers.filter(p => p.src !== 'user'), ...userChgPts()];
+  store.set('userChgs', userChgs); drawChargers();
+}
+function addUserChg(p, name) {
+  if (!p) return;
+  const near = userChgs.find(c => dist(p, c) < 30);
+  if (near) { toast('აქ უკვე დამატებული გაქვს დამტენი'); return; }
+  const c = { id: 'c' + Date.now(), lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6), name: (name || '').trim() || 'ჩემი დამტენი' };
+  userChgs.push(c);
+  if (!chargersOn) { chargersOn = true; store.set('chargersOn', true); }
+  chgChanged();
+  toastAction('⚡ დამტენი დაემატა და დავიმახსოვრე', 'გაუქმება', () => removeUserChg(c.id));
+}
+function removeUserChg(id) { userChgs = userChgs.filter(c => c.id !== id); chgChanged(); toast('დამტენი წაიშალა'); }
 async function loadChargers() {
   if (chargers) return chargers;
   const out = [];
@@ -1428,7 +1447,8 @@ async function loadChargers() {
     }
     list.forEach(p => { if (!out.some(o => dist(o, p) < 60)) out.push(p); }); // skip duplicates of OSM points
   } catch (e) { toast('Open Charge Map ვერ ჩაიტვირთა'); }
-  return chargers = out;
+  if (chargers) return chargers; // loaded meanwhile by another call
+  return chargers = [...out, ...userChgPts()];
 }
 const ptF = (p, props) => ({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } });
 async function drawChargers() {
@@ -1437,13 +1457,15 @@ async function drawChargers() {
   const pts = await loadChargers();
   if (!chargersOn) return;
   const near = q => !navigating || !me || dist(me, q) < 6000;
-  setSrc('chg', FC(pts.map((p, i) => near(p) ? ptF(p, { i, col: p.src === 'ocm' ? '#0f7a8a' : '#1f9d55' }) : null).filter(Boolean)));
+  setSrc('chg', FC(pts.map((p, i) => near(p) ? ptF(p, { i, col: p.src === 'ocm' ? '#0f7a8a' : p.src === 'user' ? '#e6a700' : '#1f9d55' }) : null).filter(Boolean)));
 }
 function chargerPopup(p) {
   if (!p) return;
   const el = document.createElement('div');
-  el.innerHTML = `<b>${esc(p.name)}</b>${p.op && p.op !== p.name ? '<br>' + esc(p.op) : ''}${p.plugs ? '<br>🔌 ' + esc(p.plugs) : ''}<br><small style="color:#9aa3ae">${p.src === 'ocm' ? 'Open Charge Map (CC BY 4.0)' : 'OpenStreetMap'}</small><button class="btn on">წასვლა</button>`;
-  el.querySelector('button').onclick = () => { closePop(); setDestination(p.lat, p.lng, p.name || 'დამტენი', 'დამტენი', true); };
+  el.innerHTML = `<b>${esc(p.name)}</b>${p.op && p.op !== p.name ? '<br>' + esc(p.op) : ''}${p.plugs ? '<br>🔌 ' + esc(p.plugs) : ''}<br><small style="color:#9aa3ae">${p.src === 'ocm' ? 'Open Charge Map (CC BY 4.0)' : p.src === 'user' ? 'ჩემი დამატებული' : 'OpenStreetMap'}</small><button class="btn on">წასვლა</button>${p.src === 'user' ? '<button class="btn end" style="margin-top:8px">წაშლა</button>' : ''}`;
+  const bs = el.querySelectorAll('button');
+  bs[0].onclick = () => { closePop(); setDestination(p.lat, p.lng, p.name || 'დამტენი', 'დამტენი', true); };
+  if (bs[1]) bs[1].onclick = () => { closePop(); removeUserChg(p.id); };
   openPop([p.lng, p.lat], el);
 }
 /* Nearby chargers list: closest first, tap to go */
@@ -1463,7 +1485,7 @@ async function openChgList() {
     const li = document.createElement('li');
     li.innerHTML = `<span class="ic ${tesla ? 't' : ''}">${BOLT}</span><span class="tx"><b></b><small></small></span><span class="km">${fmtDist(d)}</span>`;
     li.querySelector('b').textContent = p.name;
-    li.querySelector('small').textContent = [p.op && p.op !== p.name ? p.op : '', p.plugs].filter(Boolean).join(' · ') || (p.src === 'ocm' ? 'Open Charge Map' : 'OpenStreetMap');
+    li.querySelector('small').textContent = [p.src === 'user' ? '★ ჩემი' : '', p.op && p.op !== p.name ? p.op : '', p.plugs].filter(Boolean).join(' · ') || (p.src === 'ocm' ? 'Open Charge Map' : 'OpenStreetMap');
     li.onclick = () => { closeChgList(); setDestination(p.lat, p.lng, p.name || 'დამტენი', 'დამტენი', true); };
     ul.appendChild(li);
   }
@@ -1471,6 +1493,10 @@ async function openChgList() {
 function closeChgList() { $('chgPanel').hidden = $('setBg').hidden = true; }
 $('chgBtn').onclick = openChgList;
 $('closeChg').onclick = closeChgList;
+$('addChgHere').onclick = () => { // standing by a charger the map doesn't have: one tap adds it where you are
+  const p = me || map.getCenter(); closeChgList(); addUserChg(p, '');
+  if (!me) toast('GPS არ არის: დავამატე რუკის ცენტრში');
+};
 document.querySelectorAll('#chgR button').forEach(b => b.onclick = () => { chgR = +b.dataset.r; store.set('chgR', chgR); openChgList(); });
 
 /* ---------- Battery at arrival: you type the % once, the app subtracts what the drive uses ---------- */
