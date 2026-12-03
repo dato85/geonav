@@ -26,7 +26,15 @@ const CAM_WARN_M = 200, OFF_ROUTE_M = 35, CHG_NEAR_ROUTE_M = 500;
 const $ = id => document.getElementById(id);
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+  set(k, v) {
+    const j = JSON.stringify(v);
+    try { localStorage.setItem(k, j); } catch { // storage full: drop downloaded caches (they come back from the servers), keep your own data
+      try {
+        Object.keys(localStorage).filter(x => x !== k && /^(osm_|ocm_chargers|mapB2_|houseNums|lim|dest_t)/.test(x) && !/^limFix$/.test(x)).forEach(x => localStorage.removeItem(x));
+        localStorage.setItem(k, j);
+      } catch {}
+    }
+  }
 };
 const TT_KEY = ''; // TomTom has no live traffic in Georgia: off (a key typed in settings still works)
 function ttKey() { return (store.get('ttKey', '') || TT_KEY).trim(); }
@@ -813,7 +821,7 @@ function learnSpeed(p) {
     const v = d / dt * 3.6; if (v < 140) {
       const k = cellIn.key + '|' + dirOf(brg(cellIn, p)) + '|' + dayT(new Date()) + new Date().getHours(), e = SPD[k];
       if (e) { const n = Math.min(e[1], 12); e[0] = Math.round((e[0] * n + v) / (n + 1) * 10) / 10; e[1] = Math.min(e[1] + 1, 99); }
-      else if (Object.keys(SPD).length < 40000) SPD[k] = [Math.round(v * 10) / 10, 1];
+      else if (Object.keys(SPD).length < 20000) SPD[k] = [Math.round(v * 10) / 10, 1];
       if (now - spdSave > 30000) { spdSave = now; store.set('spd', SPD); }
     }
   }
@@ -1422,7 +1430,9 @@ async function overpass(key, q) {
   if (c && Date.now() - c.t < 864e5) return c.d;
   const body = `[out:json][timeout:60];(${q});out center tags;`;
   let raw; try { raw = await overpassPost(body); } catch (e) { if (c && c.d) return c.d; throw e; } // servers busy: yesterday's list is still good
-  const d = raw.elements.filter(e => e.lat != null || e.center).map(e => ({ id: e.type + e.id, lat: e.lat ?? e.center.lat, lng: e.lon ?? e.center.lon, tags: e.tags || {} }));
+  const d0 = raw.elements.filter(e => e.lat != null || e.center).map(e => ({ id: e.type + e.id, lat: e.lat ?? e.center.lat, lng: e.lon ?? e.center.lon, tags: e.tags || {} }));
+  const KEEP = /^(name|operator|brand|socket:[^:]+|maxspeed|highway|speed_camera|enforcement)$/; // keep the cache small: only the tags we use
+  const d = d0.map(e => ({ ...e, tags: Object.fromEntries(Object.entries(e.tags).filter(([t]) => KEEP.test(t))) }));
   store.set(key, { t: Date.now(), d });
   return d;
 }
