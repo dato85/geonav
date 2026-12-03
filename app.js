@@ -1203,9 +1203,9 @@ function chargersOnRoute() {
   if (route.chgOn && route.chgOn.src === chargers) return route.chgOn.list;
   const pts = routePts(), cum = projCache.cum, list = [];
   for (const c of chargers) {
-    const P = proj(c.lat, c.lng), m = pxToM(c.lat); let best = Infinity, at = 0;
-    for (let i = 1; i < pts.length; i++) { const q = closestOnSeg(P, pts[i - 1], pts[i]), d = pdist(P, q); if (d < best) { best = d; at = cum[i - 1] + pdist(pts[i - 1], q); } }
-    if (best * m <= 40) list.push({ c, along: at * m });
+    const P = proj(c.lat, c.lng), m = pxToM(c.lat); let best = Infinity, at = 0, cr = 0;
+    for (let i = 1; i < pts.length; i++) { const q = closestOnSeg(P, pts[i - 1], pts[i]), d = pdist(P, q); if (d < best) { best = d; at = cum[i - 1] + pdist(pts[i - 1], q); cr = (pts[i].x - pts[i - 1].x) * (P.y - q.y) - (pts[i].y - pts[i - 1].y) * (P.x - q.x); } }
+    if (best * m <= 40) list.push({ c, along: at * m, side: best * m < 4 ? 0 : cr > 0 ? 1 : -1 }); // screen y points down: cross > 0 = right of the driving direction
   }
   list.sort((a, b) => a.along - b.along);
   route.chgOn = { src: chargers, list }; return list;
@@ -1217,7 +1217,9 @@ function showChargerAhead() {
   const nx = chargersOnRoute().find(x => x.along - mine > 15 && x.along - mine <= 500);
   if (!nx) { el.hidden = true; return; }
   const d = Math.round((nx.along - mine) / 10) * 10, c = nx.c;
-  el.innerHTML = `<span class="ci">⚡</span><span><b>${d} მ</b> · ${esc(c.name || 'დამტენი')}${c.plugs ? ' · ' + esc(c.plugs) : ''}</span>`;
+  const sd = nx.side < 0 ? '<span class="cs">◀ მარცხნივ</span>' : nx.side > 0 ? '<span class="cs">მარჯვნივ ▶</span>' : '';
+  el.innerHTML = `${nx.side < 0 ? sd : ''}<span class="ci">⚡</span><span class="ct"><b>${d} მ</b> · ${esc(c.name || 'დამტენი')}${c.plugs ? ' · ' + esc(c.plugs) : ''}</span>${nx.side > 0 ? sd : ''}`;
+  if (el.hidden || el.dataset.c !== c.name + c.lat) { el.dataset.c = c.name + c.lat; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } // lights up once when a new charger comes into range
   el.hidden = false;
 }
 // Your own pace: over the last 5 min, how long you really took vs. what the route planned for the same metres.
