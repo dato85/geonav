@@ -396,12 +396,16 @@ body.day #man .chga{background:#2f7d55}
 .pl.flag svg{width:32px;height:22px;border-radius:3px;box-shadow:0 0 0 1px #0003}
 .pl.flag.on{outline:3px solid var(--a);outline-offset:-3px}
 body:not(.route) .pl:not(.flag){font-size:14px;min-height:38px;gap:6px}
-#kbd{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);width:min(980px,calc(100% - 24px));z-index:1400;background:var(--p);border:1px solid var(--line);border-radius:18px;padding:10px;box-shadow:0 10px 34px #000a;display:flex;flex-direction:column;gap:8px}
-#kbd .kr{display:flex;gap:7px;justify-content:center}
-#kbd button{flex:1 1 0;max-width:84px;min-height:58px;border-radius:12px;border:1px solid var(--line);background:var(--s2);color:var(--t);font-family:inherit;font-size:26px;font-weight:600;cursor:pointer;touch-action:manipulation;padding:0}
+#kbd{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);width:min(760px,calc(100% - 24px));z-index:1400;background:var(--p);border:1px solid var(--line);border-radius:16px;padding:8px;box-shadow:0 10px 34px #000a;display:flex;flex-direction:column;gap:6px}
+#kbd .kr{display:flex;gap:6px;justify-content:center}
+#kbd button{flex:1 1 0;max-width:66px;min-height:46px;border-radius:10px;border:1px solid var(--line);background:var(--s2);color:var(--t);font-family:inherit;font-size:21px;font-weight:600;cursor:pointer;touch-action:manipulation;padding:0}
 #kbd button:active{background:var(--a);color:#fff}
-#kbd button.w{max-width:none;flex:2 1 0;font-size:19px}
+#kbd button.w{max-width:none;flex:1.5 1 0;font-size:17px}
 #kbd button.sp{flex:5 1 0;max-width:none}
-#kbd button.go{background:var(--a);color:#fff;font-size:20px;max-width:none;flex:2 1 0}
-#kbd button.x{background:#5b2330;color:#fff;font-size:20px;max-width:none;flex:2 1 0}
-#kbd .num button{min-height:48px;font-size:22px}
+#kbd button.go{background:var(--a);color:#fff;font-size:17px;max-width:none;flex:2 1 0}
+#kbd button.x{background:#5b2330;color:#fff;font-size:17px;max-width:none;flex:2 1 0}
+#kbd .num button{min-height:38px;font-size:18px}
+#kbd button{position:relative}
+#kbd button i{position:absolute;right:5px;top:2px;font-style:normal;font-size:12px;color:var(--m)}
+#kbd.sh button i{display:none}
+#kbd.sh button.shk{background:var(--a);color:#fff}

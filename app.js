@@ -520,19 +520,27 @@ $('searchForm').onsubmit = async e => {
   } catch (err) { ul.innerHTML = '<li>შეცდომა: ' + esc(err.message) + '</li>'; }
 };
 // Georgian on-screen keyboard: the car's own keyboard has no Georgian. Tap the flag → type → pick a result and it closes.
-const KB_ROWS = ['1234567890', 'ქწერტყუიოპ', 'ასდფგჰჯკლ', 'ზხცვბნმ', 'ჭღთშჟძჩ'];
+const KB_ROWS = ['1234567890', 'ქწერტყუიოპ', 'ასდფგჰჯკლ', 'ზხცვბნმ'];
+const KB_SH = { 'წ': 'ჭ', 'რ': 'ღ', 'ტ': 'თ', 'ს': 'შ', 'ჯ': 'ჟ', 'ზ': 'ძ', 'ც': 'ჩ' }; // like the standard Georgian keyboard: Shift gives the letter shown small on the key
+let kbShift = false;
+function kbSetShift(v) {
+  kbShift = v; $('kbd').classList.toggle('sh', v);
+  $('kbd').querySelectorAll('button[data-k]').forEach(b => { const k = b.dataset.k; if (KB_SH[k]) b.firstChild.textContent = v ? KB_SH[k] : k; });
+}
 function openKb() {
   const k = $('kbd');
   if (!k.children.length) {
-    k.innerHTML = KB_ROWS.map((r, i) => `<div class="kr${i ? '' : ' num'}">${[...r].map(ch => `<button type="button" data-k="${ch}">${ch}</button>`).join('')}${i === 3 ? '<button type="button" class="w" data-k="BS">⌫</button>' : ''}</div>`).join('')
+    k.innerHTML = KB_ROWS.map((r, i) => `<div class="kr${i ? '' : ' num'}">${i === 3 ? '<button type="button" class="w shk" data-k="SH">⇧</button>' : ''}${[...r].map(ch => `<button type="button" data-k="${ch}">${ch}${KB_SH[ch] ? `<i>${KB_SH[ch]}</i>` : ''}</button>`).join('')}${i === 3 ? '<button type="button" class="w" data-k="BS">⌫</button>' : ''}</div>`).join('')
       + '<div class="kr"><button type="button" class="x" data-k="X">✕ დახურვა</button><button type="button" class="w" data-k=",">,</button><button type="button" class="sp" data-k=" ">ჰარი</button><button type="button" class="w" data-k="-">-</button><button type="button" class="go" data-k="GO">🔍 ძებნა</button></div>';
     k.addEventListener('pointerdown', e => e.preventDefault()); // keep the search box from opening the car's own keyboard
     k.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
       const key = b.dataset.k, q = $('q');
       if (key === 'X') { closeKb(); return; }
+      if (key === 'SH') { kbSetShift(!kbShift); return; }
       if (key === 'GO') { closeKb(); $('searchForm').requestSubmit(); return; }
-      q.value = key === 'BS' ? q.value.slice(0, -1) : q.value + key;
+      q.value = key === 'BS' ? q.value.slice(0, -1) : q.value + (kbShift && KB_SH[key] ? KB_SH[key] : key);
+      if (kbShift && key !== 'BS') kbSetShift(false); // one letter, then back to normal
       q.dispatchEvent(new Event('input'));
     });
   }
