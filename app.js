@@ -519,6 +519,30 @@ $('searchForm').onsubmit = async e => {
     });
   } catch (err) { ul.innerHTML = '<li>შეცდომა: ' + esc(err.message) + '</li>'; }
 };
+// Georgian on-screen keyboard: the car's own keyboard has no Georgian. Tap the flag → type → pick a result and it closes.
+const KB_ROWS = ['1234567890', 'ქწერტყუიოპ', 'ასდფგჰჯკლ', 'ზხცვბნმ', 'ჭღთშჟძჩ'];
+function openKb() {
+  const k = $('kbd');
+  if (!k.children.length) {
+    k.innerHTML = KB_ROWS.map((r, i) => `<div class="kr${i ? '' : ' num'}">${[...r].map(ch => `<button type="button" data-k="${ch}">${ch}</button>`).join('')}${i === 3 ? '<button type="button" class="w" data-k="BS">⌫</button>' : ''}</div>`).join('')
+      + '<div class="kr"><button type="button" class="x" data-k="X">✕ დახურვა</button><button type="button" class="w" data-k=",">,</button><button type="button" class="sp" data-k=" ">ჰარი</button><button type="button" class="w" data-k="-">-</button><button type="button" class="go" data-k="GO">🔍 ძებნა</button></div>';
+    k.addEventListener('pointerdown', e => e.preventDefault()); // keep the search box from opening the car's own keyboard
+    k.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const key = b.dataset.k, q = $('q');
+      if (key === 'X') { closeKb(); return; }
+      if (key === 'GO') { closeKb(); $('searchForm').requestSubmit(); return; }
+      q.value = key === 'BS' ? q.value.slice(0, -1) : q.value + key;
+      q.dispatchEvent(new Event('input'));
+    });
+  }
+  const q = $('q'); q.setAttribute('inputmode', 'none'); q.readOnly = true;
+  k.hidden = false; $('kbBtn').classList.add('on');
+}
+function closeKb() {
+  const q = $('q'); $('kbd').hidden = true; $('kbBtn').classList.remove('on'); q.readOnly = false; q.removeAttribute('inputmode');
+}
+$('kbBtn').onclick = () => $('kbd').hidden ? openKb() : closeKb();
 // Live suggestions while typing: Photon (free OSM geocoder made for search-as-you-type; Nominatim forbids that)
 let sugT = 0, sugN = 0;
 $('q').addEventListener('input', () => {
@@ -658,6 +682,7 @@ function showRecent() {
 $('q').addEventListener('focus', showRecent);
 $('q').addEventListener('click', showRecent);
 async function setDestination(lat, lng, name, addr = '', exact = false) {
+  closeKb(); // address found and picked: the Georgian keyboard goes away
   if (!resumeNav) addRecent(lat, lng, name, addr);
   const orig = { lat, lng };
   const fix = store.get('destFix', []).find(f => dist(f.from, orig) < 80); // you moved the pin here before: use your entrance
