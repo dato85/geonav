@@ -11,7 +11,7 @@ async function overpassPost(q) { // try free public mirrors in turn
   for (const u of OVERPASS_MIRRORS) {
     try {
       const r = await fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-      if (r.ok) return await r.json();
+      if (r.ok) { const j = await r.json(); if (!/runtime error|timed out|out of memory/i.test(j.remark || '')) return j; err = new Error('Overpass partial'); continue; }
       err = new Error('Overpass ' + r.status);
     } catch (e) { err = e; }
   }
@@ -28,11 +28,13 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) {
     const j = JSON.stringify(v);
-    try { localStorage.setItem(k, j); } catch { // storage full: drop downloaded caches (they come back from the servers), keep your own data
-      try {
-        Object.keys(localStorage).filter(x => x !== k && /^(osm_|ocm_chargers|mapB2_|houseNums|lim|dest_t)/.test(x) && !/^limFix$/.test(x)).forEach(x => localStorage.removeItem(x));
-        localStorage.setItem(k, j);
-      } catch {}
+    try { localStorage.setItem(k, j); return; } catch {}
+    // storage full: free space step by step (camera cache comes back from the server; learned traffic last), never your settings or chargers
+    for (const x of ['osm_cams', 'osm_cams2', 'spd']) {
+      if (x === k || localStorage.getItem(x) == null) continue;
+      if (k === 'spd') return; // learned traffic is the big one: just keep it in memory instead of throwing other things away
+      localStorage.removeItem(x);
+      try { localStorage.setItem(k, j); return; } catch {}
     }
   }
 };
@@ -1430,6 +1432,7 @@ async function overpass(key, q) {
   if (c && Date.now() - c.t < 864e5) return c.d;
   const body = `[out:json][timeout:60];(${q});out center tags;`;
   let raw; try { raw = await overpassPost(body); } catch (e) { if (c && c.d) return c.d; throw e; } // servers busy: yesterday's list is still good
+  if (c && c.d && raw.elements.length < c.d.length * 0.5) return c.d; // far fewer than yesterday: a half-broken answer, keep the good list
   const d0 = raw.elements.filter(e => e.lat != null || e.center).map(e => ({ id: e.type + e.id, lat: e.lat ?? e.center.lat, lng: e.lon ?? e.center.lon, tags: e.tags || {} }));
   const KEEP = /^(name|operator|brand|socket:[^:]+|maxspeed|highway|speed_camera|enforcement)$/; // keep the cache small: only the tags we use
   const d = d0.map(e => ({ ...e, tags: Object.fromEntries(Object.entries(e.tags).filter(([t]) => KEEP.test(t))) }));
@@ -1478,16 +1481,20 @@ async function loadChargers() {
       if (!r || !r.ok) { if (c && c.d) list = c.d; else throw new Error('OCM ' + (r && r.status)); } // offline / busy: use the last list
     }
     if (!list) {
-      list = (await r.json()).map(p => ({ lat: p.AddressInfo.Latitude, lng: p.AddressInfo.Longitude, name: p.AddressInfo.Title, op: '', plugs: (p.Connections || []).map(c => c.PowerKW ? c.PowerKW + ' kW' : '').filter(Boolean).join(', '), src: 'ocm' }));
-      store.set('ocm_chargers', { t: Date.now(), d: list });
+      const js = await r.json();
+      if (!Array.isArray(js) || (c && c.d && js.length < c.d.length * 0.5)) { if (c && c.d) list = c.d; else throw new Error('OCM bad'); } // broken / far fewer than last time: keep the good list
+      else {
+        list = js.filter(p => p.AddressInfo).map(p => ({ lat: p.AddressInfo.Latitude, lng: p.AddressInfo.Longitude, name: p.AddressInfo.Title, op: '', plugs: (p.Connections || []).map(c => c.PowerKW ? c.PowerKW + ' kW' : '').filter(Boolean).join(', '), src: 'ocm' }));
+        store.set('ocm_chargers', { t: Date.now(), d: list });
+      }
     }
     list.forEach(p => { if (!out.some(o => dist(o, p) < 60)) out.push(p); }); // skip duplicates of OSM points
   } catch (e) { failed++; }
   if (chargers) return chargers; // loaded meanwhile by another call
-  if (failed && chgRetry < 5) { // a free server was busy: quietly try again in a minute (the map keeps what it has meanwhile)
-    chgRetry++; setTimeout(() => { chargers = null; drawChargers(); }, 60000 * chgRetry);
+  if (failed) { // a free server was busy: quietly try again (1, 2 … 5 min apart), the map keeps what it has meanwhile
+    chgRetry++; setTimeout(() => { chargers = null; drawChargers(); }, 60000 * Math.min(5, chgRetry));
     if (!out.length) toast('დამტენების სერვერი ახლა დაკავებულია, წუთში თავიდან ვცდი', 4000);
-  } else if (!failed) chgRetry = 0;
+  } else chgRetry = 0;
   return chargers = [...out, ...userChgPts()];
 }
 const ptF = (p, props) => ({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } });
@@ -1518,7 +1525,9 @@ async function openChgList() {
   const list = pts.map(p => ({ p, d: dist(from, p) })).filter(x => x.d <= chgR * 1000).sort((a, b) => a.d - b.d);
   const total = list.length; list.splice(150);
   if (!me) toast('GPS ჯერ არ არის: მანძილი რუკის ცენტრიდანაა');
-  ul.innerHTML = list.length ? `<li class="cnt">${chgR} კმ-ში: <b>${total}</b> დამტენი${total > list.length ? ` (ნაჩვენებია უახლოესი ${list.length})` : ''} · უახლოესი ზემოთაა</li>` : `<li class="empty">${chgR} კმ-ში დამტენი ვერ მოიძებნა. აირჩიე მეტი მანძილი.</li>`;
+  const srcN = s => pts.filter(p => p.src === s).length;
+  const srcLine = `<li class="cnt" style="opacity:.7;font-size:14px">წყაროები: OSM ${srcN('osm')} · Open Charge Map ${srcN('ocm')} · ჩემი ${srcN('user')}${chgRetry ? ' · სერვერი დაკავებულია, ვცდი თავიდან' : ''}</li>`;
+  ul.innerHTML = srcLine + (list.length ? `<li class="cnt">${chgR} კმ-ში: <b>${total}</b> დამტენი${total > list.length ? ` (ნაჩვენებია უახლოესი ${list.length})` : ''} · უახლოესი ზემოთაა</li>` : `<li class="empty">${chgR} კმ-ში დამტენი ვერ მოიძებნა. აირჩიე მეტი მანძილი.</li>`);
   ul.scrollTop = 0; $('chgPanel').scrollTop = 0;
   for (const { p, d } of list) {
     const tesla = /tesla/i.test(p.name + ' ' + p.op);
