@@ -447,6 +447,7 @@ function onPos(p, sim) {
     if (!dest && !follow) { map.jumpTo({ center: [me.lng, me.lat], zoom: Math.max(map.getZoom(), 18) }); setFollow(true); }
   }
   const kmh = me.speed != null && me.speed >= 0 ? Math.round(me.speed * 3.6) : null;
+  if (!navigating) showChargerAhead(); // free drive: the charger strip works too
   loadLimitsAround(me, kmh);
   roadLimit = limitNear(me, heading, (kmh || 0) > 8) || tileLimit(me);
   if (kmh != null) $('speed').textContent = kmh;
@@ -1245,7 +1246,7 @@ function dimRoute(on) { // old blue line fades while you drive off it
   if (on === routeDim) return; routeDim = on;
   try { Object.entries({ 'route-line': 1, 'route-casing': 1, 'route-ghost': 0.28 }).forEach(([id, o]) => map.getLayer(id) && map.setPaintProperty(id, 'line-opacity', on ? o * 0.3 : o)); } catch {}
 }
-// Chargers right on your route (≤ 40 m from the line), shown in the turn panel from 500 m before you reach them
+// Chargers right on your route (≤ 70 m from the line: many stand in a car park beside the road), shown from 800 m before you reach them
 function chargersOnRoute() {
   if (!chargers || !route) return [];
   if (route.chgOn && route.chgOn.src === chargers) return route.chgOn.list;
@@ -1253,22 +1254,45 @@ function chargersOnRoute() {
   for (const c of chargers) {
     const P = proj(c.lat, c.lng), m = pxToM(c.lat); let best = Infinity, at = 0, cr = 0;
     for (let i = 1; i < pts.length; i++) { const q = closestOnSeg(P, pts[i - 1], pts[i]), d = pdist(P, q); if (d < best) { best = d; at = cum[i - 1] + pdist(pts[i - 1], q); cr = (pts[i].x - pts[i - 1].x) * (P.y - q.y) - (pts[i].y - pts[i - 1].y) * (P.x - q.x); } }
-    if (best * m <= 40) list.push({ c, along: at * m, side: best * m < 4 ? 0 : cr > 0 ? 1 : -1 }); // screen y points down: cross > 0 = right of the driving direction
+    if (best * m <= 70) list.push({ c, along: at * m, side: best * m < 4 ? 0 : cr > 0 ? 1 : -1 }); // screen y points down: cross > 0 = right of the driving direction
   }
   list.sort((a, b) => a.along - b.along);
   route.chgOn = { src: chargers, list }; return list;
 }
-function showChargerAhead() {
-  const el = $('chgAhead'); if (!navigating || offLine || !route || !me) { el.hidden = true; return; }
-  if (!chargers) { loadChargers().catch(() => {}); el.hidden = true; return; }
-  const pts = routePts(), tot = projCache.cum[projCache.cum.length - 1] || 1, mine = doneFrac * tot * pxToM(me.lat);
-  const nx = chargersOnRoute().find(x => x.along - mine > 15 && x.along - mine <= 500);
-  if (!nx) { el.hidden = true; return; }
-  const d = Math.round((nx.along - mine) / 10) * 10, c = nx.c;
-  const sd = nx.side < 0 ? '<span class="cs">◀ მარცხნივ</span>' : nx.side > 0 ? '<span class="cs">მარჯვნივ ▶</span>' : '';
-  el.innerHTML = `${nx.side < 0 ? sd : ''}<span class="ci">⚡</span><span class="ct"><b>${d} მ</b> · ${esc(c.name || 'დამტენი')}${c.plugs ? ' · ' + esc(c.plugs) : ''}</span>${nx.side > 0 ? sd : ''}`;
+const CHG_AHEAD_M = 800;
+function chgStrip(el, c, d, side) {
+  if (!c) { el.hidden = true; return; }
+  d = Math.round(d / 10) * 10;
+  const sd = side < 0 ? '<span class="cs">◀ მარცხნივ</span>' : side > 0 ? '<span class="cs">მარჯვნივ ▶</span>' : '';
+  el.innerHTML = `${side < 0 ? sd : ''}<span class="ci">⚡</span><span class="ct"><b>${d} მ</b> · ${esc(c.name || 'დამტენი')}${c.plugs ? ' · ' + esc(c.plugs) : ''}</span>${side > 0 ? sd : ''}`;
   if (el.hidden || el.dataset.c !== c.name + c.lat) { el.dataset.c = c.name + c.lat; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } // lights up once when a new charger comes into range
   el.hidden = false;
+}
+// Driving without a route (or off it): chargers straight ahead by your heading, ≤ 70 m to the side of your line
+function chargerAheadFree() {
+  if (!me || (me.speed || 0) < 3) return null;
+  let best = null;
+  for (const c of chargers) {
+    const d = dist(me, c); if (d > CHG_AHEAD_M + 50) continue;
+    const a = ((brg(me, c) - heading) % 360 + 540) % 360 - 180, r = a * Math.PI / 180, along = d * Math.cos(r), lat = d * Math.sin(r);
+    if (along < 15 || along > CHG_AHEAD_M || Math.abs(lat) > 70 || Math.abs(a) > 50) continue;
+    if (!best || along < best.along) best = { c, along, side: Math.abs(lat) < 4 ? 0 : lat > 0 ? 1 : -1 };
+  }
+  return best;
+}
+function showChargerAhead() {
+  const el = $('chgAhead'), fr = $('chgFree');
+  if (!me) { el.hidden = fr.hidden = true; return; }
+  if (!chargers) { loadChargers().catch(() => {}); el.hidden = fr.hidden = true; return; }
+  if (navigating && route && !offLine) {
+    fr.hidden = true;
+    const tot = (routePts(), projCache.cum[projCache.cum.length - 1] || 1), mine = doneFrac * tot * pxToM(me.lat);
+    const nx = chargersOnRoute().find(x => x.along - mine > 15 && x.along - mine <= CHG_AHEAD_M);
+    chgStrip(el, nx && nx.c, nx && nx.along - mine, nx && nx.side); return;
+  }
+  const nx = chargerAheadFree();
+  if (navigating) { fr.hidden = true; chgStrip(el, nx && nx.c, nx && nx.along, nx && nx.side); } // off the route: same strip, by heading
+  else { el.hidden = true; chgStrip(fr, nx && nx.c, nx && nx.along, nx && nx.side); }
 }
 // Your own pace: over the last 5 min, how long you really took vs. what the route planned for the same metres.
 // Crawling in a jam → ratio 2–3 → the arrival time stretches; normal driving → ≈1. Smoothed, so a red light doesn't make it jump.

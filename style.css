@@ -383,13 +383,14 @@ body:not(.route) #q{font-size:17px}
 #limPick .lp-b .btn{width:58px;height:58px;border-radius:50%;border:5px solid #e5484d;background:#fff;color:#111;font-size:20px;font-weight:800}
 #limPick .lp-r{min-height:48px}
 
-#man .chga{background:#0f5132;font-size:20px;padding:10px 16px;gap:10px}
-#man .chga .ci{font-size:24px}
-#man .chga .ct{flex:1;min-width:0}
-#man .chga .cs{background:#22c55e;color:#04210f;font-weight:800;font-size:19px;padding:5px 10px;border-radius:10px;white-space:nowrap}
-#man .chga.flash{animation:chgFlash 1.2s ease-out 2}
+#chgFree{position:absolute;left:16px;bottom:16px;z-index:1000;max-width:min(520px,calc(100% - 240px));display:flex;align-items:center;border-radius:16px;box-shadow:0 8px 28px #0009;color:#fff;font-weight:600}
+#man .chga,#chgFree{background:#0f5132;font-size:20px;padding:10px 16px;gap:10px}
+#man .chga .ci,#chgFree .ci{font-size:24px}
+#man .chga .ct,#chgFree .ct{flex:1;min-width:0}
+#man .chga .cs,#chgFree .cs{background:#22c55e;color:#04210f;font-weight:800;font-size:19px;padding:5px 10px;border-radius:10px;white-space:nowrap}
+#man .chga.flash,#chgFree.flash{animation:chgFlash 1.2s ease-out 2}
 @keyframes chgFlash{0%{background:#22c55e}100%{background:#0f5132}}
-body.day #man .chga{background:#2f7d55}
+body.day #man .chga,body.day #chgFree{background:#2f7d55}
 
 /* Georgian on-screen keyboard (the car has none) */
 .pl.flag{flex:0 0 54px;padding:0}
