@@ -1308,16 +1308,17 @@ function chargersOnRoute() {
   for (const c of chargers) {
     const P = proj(c.lat, c.lng), m = pxToM(c.lat); let best = Infinity, at = 0, cr = 0;
     for (let i = 1; i < pts.length; i++) { const q = closestOnSeg(P, pts[i - 1], pts[i]), d = pdist(P, q); if (d < best) { best = d; at = cum[i - 1] + pdist(pts[i - 1], q); cr = (pts[i].x - pts[i - 1].x) * (P.y - q.y) - (pts[i].y - pts[i - 1].y) * (P.x - q.x); } }
-    if (best * m <= 70) list.push({ c, along: at * m, side: best * m < 4 ? 0 : cr > 0 ? 1 : -1 }); // screen y points down: cross > 0 = right of the driving direction
+    if (best * m <= 150) list.push({ c, along: at * m, off: best * m, side: best * m < 4 ? 0 : cr > 0 ? 1 : -1 }); // up to 150 m in: also in a side street // screen y points down: cross > 0 = right of the driving direction
   }
   list.sort((a, b) => a.along - b.along);
   route.chgOn = { src: chargers, list }; return list;
 }
 const CHG_AHEAD_M = 600;
-function chgStrip(el, c, d, side) {
+function chgStrip(el, c, d, side, off) {
   if (!c) { el.hidden = true; return; }
   d = Math.round(d / 10) * 10;
-  const sd = side < 0 ? '<span class="cs">◀ მარცხნივ</span>' : side > 0 ? '<span class="cs">მარჯვნივ ▶</span>' : '';
+  const inside = off > 40 ? ` ${Math.round(off / 10) * 10} მ შიგნით` : ''; // in a side street: how far in from your road
+  const sd = side < 0 ? `<span class="cs">◀ მარცხნივ${inside}</span>` : side > 0 ? `<span class="cs">მარჯვნივ${inside} ▶</span>` : '';
   el.innerHTML = `${side < 0 ? sd : ''}<span class="ci">⚡</span><span class="ct"><b>${d} მ</b> · ${esc(c.name || 'დამტენი')}${c.plugs ? ' · ' + esc(c.plugs) : ''}</span>${side > 0 ? sd : ''}`;
   if (el.hidden || el.dataset.c !== c.name + c.lat) { el.dataset.c = c.name + c.lat; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } // lights up once when a new charger comes into range
   el.hidden = false;
@@ -1329,8 +1330,8 @@ function chargerAheadFree() {
   for (const c of chargers) {
     const d = dist(me, c); if (d > CHG_AHEAD_M + 50) continue;
     const a = ((brg(me, c) - heading) % 360 + 540) % 360 - 180, r = a * Math.PI / 180, along = d * Math.cos(r), lat = d * Math.sin(r);
-    if (along < 15 || along > CHG_AHEAD_M || Math.abs(lat) > 70 || Math.abs(a) > 50) continue;
-    if (!best || along < best.along) best = { c, along, side: Math.abs(lat) < 4 ? 0 : lat > 0 ? 1 : -1 };
+    if (along < 15 || along > CHG_AHEAD_M || Math.abs(lat) > 150 || Math.abs(a) > 70) continue;
+    if (!best || along < best.along) best = { c, along, off: Math.abs(lat), side: Math.abs(lat) < 4 ? 0 : lat > 0 ? 1 : -1 };
   }
   return best;
 }
@@ -1342,11 +1343,11 @@ function showChargerAhead() {
     fr.hidden = true;
     const tot = (routePts(), projCache.cum[projCache.cum.length - 1] || 1), mine = doneFrac * tot * pxToM(me.lat);
     const nx = chargersOnRoute().find(x => x.along - mine > 15 && x.along - mine <= CHG_AHEAD_M);
-    chgStrip(el, nx && nx.c, nx && nx.along - mine, nx && nx.side); return;
+    chgStrip(el, nx && nx.c, nx && nx.along - mine, nx && nx.side, nx && nx.off); return;
   }
   const nx = chargerAheadFree();
-  if (navigating) { fr.hidden = true; chgStrip(el, nx && nx.c, nx && nx.along, nx && nx.side); } // off the route: same strip, by heading
-  else { el.hidden = true; chgStrip(fr, nx && nx.c, nx && nx.along, nx && nx.side); }
+  if (navigating) { fr.hidden = true; chgStrip(el, nx && nx.c, nx && nx.along, nx && nx.side, nx && nx.off); } // off the route: same strip, by heading
+  else { el.hidden = true; chgStrip(fr, nx && nx.c, nx && nx.along, nx && nx.side, nx && nx.off); }
 }
 // Your own pace: over the last 5 min, how long you really took vs. what the route planned for the same metres.
 // Crawling in a jam → ratio 2–3 → the arrival time stretches; normal driving → ≈1. Smoothed, so a red light doesn't make it jump.
