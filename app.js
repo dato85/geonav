@@ -1308,7 +1308,7 @@ function chargersOnRoute() {
   for (const c of chargers) {
     const P = proj(c.lat, c.lng), m = pxToM(c.lat); let best = Infinity, at = 0, cr = 0;
     for (let i = 1; i < pts.length; i++) { const q = closestOnSeg(P, pts[i - 1], pts[i]), d = pdist(P, q); if (d < best) { best = d; at = cum[i - 1] + pdist(pts[i - 1], q); cr = (pts[i].x - pts[i - 1].x) * (P.y - q.y) - (pts[i].y - pts[i - 1].y) * (P.x - q.x); } }
-    if (best * m <= 150) list.push({ c, along: at * m, off: best * m, side: best * m < 4 ? 0 : cr > 0 ? 1 : -1 }); // up to 150 m in: also in a side street // screen y points down: cross > 0 = right of the driving direction
+    if (best * m <= 60) list.push({ c, along: at * m, off: best * m, side: best * m < 4 ? 0 : cr > 0 ? 1 : -1 }); // up to 60 m to the side of your road // screen y points down: cross > 0 = right of the driving direction
   }
   list.sort((a, b) => a.along - b.along);
   route.chgOn = { src: chargers, list }; return list;
@@ -1330,7 +1330,7 @@ function chargerAheadFree() {
   for (const c of chargers) {
     const d = dist(me, c); if (d > CHG_AHEAD_M + 50) continue;
     const a = ((brg(me, c) - heading) % 360 + 540) % 360 - 180, r = a * Math.PI / 180, along = d * Math.cos(r), lat = d * Math.sin(r);
-    if (along < 15 || along > CHG_AHEAD_M || Math.abs(lat) > 150 || Math.abs(a) > 70) continue;
+    if (along < 15 || along > CHG_AHEAD_M || Math.abs(lat) > 60 || Math.abs(a) > 50) continue;
     if (!best || along < best.along) best = { c, along, off: Math.abs(lat), side: Math.abs(lat) < 4 ? 0 : lat > 0 ? 1 : -1 };
   }
   return best;
