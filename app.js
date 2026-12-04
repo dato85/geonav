@@ -449,7 +449,11 @@ function onPos(p, sim) {
   const kmh = me.speed != null && me.speed >= 0 ? Math.round(me.speed * 3.6) : null;
   if (!navigating) showChargerAhead(); // free drive: the charger strip works too
   loadLimitsAround(me, kmh);
-  roadLimit = limitNear(me, heading, (kmh || 0) > 8) || tileLimit(me);
+  { // a new number must hold for 3 fixes in a row before it replaces the shown one (no jumping at junctions / side streets)
+    const cand = limitNear(me, heading, (kmh || 0) > 8);
+    if (cand === limCand) limN++; else { limCand = cand; limN = 1; }
+    if (roadLimit == null || cand === roadLimit || limN >= 3) roadLimit = cand;
+  }
   if (kmh != null) $('speed').textContent = kmh;
   $('spd').hidden = kmh == null && !roadLimit;
   const lim = camLimit || roadLimit, over = !!(kmh && lim && kmh > lim + 3);
@@ -457,6 +461,7 @@ function onPos(p, sim) {
   if (navigating && kmh && lim && kmh > lim + 10 && Date.now() - lastSpeedWarn > 60000) { lastSpeedWarn = Date.now(); if (clips?.has(V.speeding) || kaVoice()) say(['speeding']); }
   showLimit();
   learnSpeed(me);
+  { const l = trackPts[trackPts.length - 1]; if (!l || dist(l, me) > 30) { trackPts.push({ lat: me.lat, lng: me.lng }); if (trackPts.length > 120) trackPts.shift(); } }
   if (navigating && Math.abs(doneFrac - jamFrom) > 0.01 && map.getLayer('jam-line')) { jamFrom = doneFrac; map.setFilter('jam-line', ['>=', ['get', 'f'], jamFrom]); if (map.getLayer('jam-ghost')) map.setFilter('jam-ghost', ['>=', ['get', 'f'], jamFrom]); } // passed slow parts disappear
   glideTo(me.lat, me.lng, heading, kmh);
   checkCameras();
@@ -784,6 +789,19 @@ async function trafficTimes(rs, signal) {
     } catch {}
   }));
 }
+// The road you have just driven (last ~3.5 km). A new route that runs back along it = "turn around and go back" = wrong.
+const trackPts = [];
+function backtracks(r) {
+  if (trackPts.length < 4) return false;
+  const c = r.geometry.coordinates, recent = trackPts.slice(0, -2); // not the last ~60 m: that is where you are now
+  let along = 0, back = 0;
+  for (let i = 1; i < c.length && along < 2500; i++) {
+    const a = { lat: c[i - 1][1], lng: c[i - 1][0] }, b = { lat: c[i][1], lng: c[i][0] }, L = dist(a, b); along += L;
+    if (along < 60) continue;
+    if (recent.some(t => dist(t, b) < 35)) back += L;
+  }
+  return back > 150;
+}
 async function calcRoute(fit, reroute) {
   if (!me || !dest) return;
   if (routing && reroute && !routingRe && routingAC) routingAC.abort(); // you left the line: drop the slow background check, reroute now
@@ -812,6 +830,17 @@ async function calcRoute(fit, reroute) {
     const anyM = tgs.some(t => t.match), cost = (r, tg) => r.duration + tg.gap * 0.6 + (tg.match || !anyM ? 0 : 90);
     let bestC = cost(routes[0], tgs[0]);
     for (const x of await Promise.all(extra)) if (x && cost(x.r, x.tg) < bestC - 15) { bestC = cost(x.r, x.tg); routes = [fixTurns(mergeLegs(x.r)), ...routes.filter(r => r !== routes[0])]; }
+    if (reroute && navigating && backtracks(routes[0])) { // the quickest way OSRM knows is back along your road: find one that goes on from where you are
+      const cand = [];
+      const ahead = (m) => { const k = Math.cos(me.lat * Math.PI / 180), h = heading * Math.PI / 180; const q = { lat: o.lat + Math.cos(h) * m / 111320, lng: o.lng + Math.sin(h) * m / (111320 * k) }; return snapToRoads(q, heading); };
+      const tg = tgs[0], tail = `${tg.lng.toFixed(6)},${tg.lat.toFixed(6)}?overview=full&geometries=geojson&steps=true&alternatives=false&continue_straight=true`;
+      const reqs = [both(path(tg, '3')).then(j2 => j2.routes).catch(() => [])];
+      for (const m of [500, 1200]) { const v = ahead(m); if (v) reqs.push(both(`${o.lng},${o.lat};${v.lng.toFixed(6)},${v.lat.toFixed(6)};${tail}${brg ? brg + ';' : ''}`).then(j2 => j2.routes.slice(0, 1)).catch(() => [])); }
+      (await Promise.all(reqs)).forEach(a => cand.push(...a));
+      if (routingAC !== ac) return;
+      const ok = cand.map(r => fixTurns(mergeLegs(r))).filter(r => !backtracks(r)).sort((a, b) => a.duration - b.duration);
+      if (ok.length) routes = [ok[0]];
+    }
     let traf = false;
     if (ttKey() && !reroute) { // live traffic: re-time every candidate (max ~3 s), then the quickest in traffic goes first
       const tac = new AbortController(), tto = setTimeout(() => tac.abort(), 3500); ac.signal.addEventListener('abort', () => tac.abort());
@@ -1007,7 +1036,7 @@ function clearAll() {
 $('clearRoute').onclick = clearAll;
 $('startNav').onclick = () => {
   if (!route) { toast('ჯერ მარშრუტი არ არის'); return; }
-  navigating = true; zoomBias = 0; paceReset(); document.body.classList.add('nav'); drawChargers(); drawCams(); lastLayerRedraw = Date.now();
+  navigating = true; zoomBias = 0; paceReset(); trackPts.length = 0; document.body.classList.add('nav'); drawChargers(); drawCams(); lastLayerRedraw = Date.now();
   drawAlts(); closePop();
   $('man').hidden = $('eta').hidden = false;
   follow = false; setFollow(true); unlockAudio(); if (!resumeNav) say(['start'], 0); resumeNav = false;
@@ -1040,7 +1069,7 @@ function stepLabel(s) {
 let projCache = { r: null, pts: [] };
 // Speed limit of the road you're on: OSM maxspeed of the roads along the route (fetched once per route)
 // Georgian defaults when the tag is a zone: town 60, outside towns 90, motorway 110, living street 20.
-let roadLimit = null, camLimit = null;
+let roadLimit = null, camLimit = null, limCand = null, limN = 0;
 // Georgian law: settlements 60, outside settlements 90, motorway 110, living street 20. OSM tag wins when present.
 function parseMax(t) {
   const fb = [t['maxspeed:forward'], t['maxspeed:backward']].map(x => parseInt(x)).filter(x => x > 0);
@@ -1097,7 +1126,7 @@ async function loadLimitsAround(p, kmh) {
       const g = w.geometry.map(q => proj(q.lat, q.lon)), t = w.tags || {};
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
       for (const q of g) { if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; }
-      limWays.set(w.id, { id: w.id, name: t['name:ka'] || t.name || '', hw: t.highway, tag: parseMax(t) || knownLimit(t), pts: g, bb: { x0, x1, y0, y1 } });
+      limWays.set(w.id, { id: w.id, name: t['name:ka'] || t.name || '', hw: t.highway, tag: parseMax(t) || knownLimit(t), known: !parseMax(t) && !!knownLimit(t), pts: g, bb: { x0, x1, y0, y1 } });
     }
     if (limWays.size > 6000) { const P = proj(p.lat, p.lng); for (const [id, w] of limWays) if (Math.abs(w.bb.x0 - P.x) > 30000 || Math.abs(w.bb.y0 - P.y) > 30000) limWays.delete(id); }
   } catch (e) { limRetry = Date.now(); }
@@ -1112,7 +1141,7 @@ function isUrban(p, P) { // built-up area = many residential streets within ~400
     const b = w.bb; if (P.x < b.x0 - tol || P.x > b.x1 + tol || P.y < b.y0 - tol || P.y > b.y1 + tol) continue;
     if (++n >= 6) break;
   }
-  urbanAt = p; urbanVal = n >= 6; return urbanVal;
+  urbanAt = p; urbanVal = n >= 8 ? true : n <= 3 ? false : urbanVal; return urbanVal; // in-between: keep what it was (no 60/90 flicker at a village edge)
 }
 // Fallback with no network: road type from the map tiles under the car + Georgian legal defaults
 const TILE_HW = { motorway: 'motorway', trunk: 'trunk', primary: 'primary', secondary: 'secondary', tertiary: 'tertiary', minor: 'residential', service: 'service' };
@@ -1152,7 +1181,7 @@ function limitNear(p, hdg, moving) {
   if (!bw) return null;
   limWay = bw;
   const fx = limFixOf(bw); if (fx) return fx; // you told us the real limit on this street
-  return townCap(bw.tag, bw.hw, p) || defaultLimit(bw.hw, inTown(p) || isUrban(p, P));
+  return bw.known ? null : bw.tag; // only a limit written in the map data (or one you set yourself): no guessing — better nothing than a wrong number
 }
 // Wrong limit on a street? Tap the sign, pick the real one: remembered for the whole street (same name), or this piece of road
 let limWay = null; const LIMFIX = store.get('limFix', {});
@@ -1307,7 +1336,7 @@ function pace(rate) {
   } else if (!paceLast) paceLast = { lat: me.lat, lng: me.lng, t: now };
   paceS = paceS.filter(s => now - s.t < 300e3);
   let T = 0, P = 0; for (const s of paceS) { T += s.dt; P += s.plan; }
-  const want = T < 60 || P < 20 ? 1 : Math.min(4, Math.max(0.85, T / P)); // first minute: trust the plan
+  const want = T < 60 || P < 20 ? 1 : Math.min(3, Math.max(0.7, T / P)); // first minute: trust the plan
   paceK += (want - paceK) * 0.15; return paceK;
 }
 function updateNav() {
@@ -1347,16 +1376,19 @@ function updateNav() {
   $('street').hidden = !cur.name; $('street').textContent = cur.name || '';
   voice.maybeSay(Math.min(stepIdx, steps.length - 1), d, steps);
   drawLanes(next, d);
-  let rem = d, dur = d / Math.max(next.distance, 1) * next.duration;
-  for (let i = stepIdx + 1; i < steps.length; i++) { rem += steps[i].distance; dur += steps[i].duration; }
-  { // stretch by your real pace: fully for the next 3 km (the jam you're in), half as much further on (it may clear)
-    const k = pace(next.duration / Math.max(next.distance, 1)), near = Math.min(1, 3000 / Math.max(rem, 1));
-    dur *= near * k + (1 - near) * (1 + (k - 1) * 0.5);
+  // time left = the road you are on now (its own speed) + every step from the next manoeuvre on.
+  // (Before, the metres to the next turn were timed at the speed of the road AFTER it: 50 km of highway at the pace of a 200 m village street = hours.)
+  const rate = cur.distance > 1 ? cur.duration / cur.distance : next.distance > 1 ? next.duration / next.distance : 0.06;
+  let rem = d, dur = d * rate;
+  for (let i = Math.min(stepIdx, steps.length - 1); i < steps.length; i++) { rem += steps[i].distance; dur += steps[i].duration; }
+  { // your real pace: slower than planned only counts for the next 3 km (a jam ends), faster than planned (open highway) counts for the whole way
+    const k = pace(rate), near = Math.min(1, 3000 / Math.max(rem, 1));
+    dur *= near * k + (1 - near) * Math.min(1, k);
   }
   $('eArr').textContent = fmtClock(dur);
   $('eMin').textContent = fmtTime(dur);
   $('eKm').textContent = fmtDist(rem);
-  batLive(energyKWh(steps, Math.min(stepIdx, steps.length - 1), Math.min(1, d / Math.max(next.distance, 1))));
+  batLive(energyKWh(steps, Math.max(0, Math.min(stepIdx, steps.length - 1) - 1), Math.min(1, d / Math.max(cur.distance, 1)))); // the road you're on (part left) + all after the next turn
   if ((next.maneuver.type === 'arrive' && d < 30) || (dest && dist(me, dest) < 45 && (me.speed || 0) < 6)) { say(['arrive'], 2); toast('მიხვედით!', 5000); clearAll(); } // next to the pin = arrived, whatever side the route ends
 }
 
