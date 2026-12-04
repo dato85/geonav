@@ -1326,18 +1326,27 @@ function showChargerAhead() {
 // Your own pace: over the last 5 min, how long you really took vs. what the route planned for the same metres.
 // Crawling in a jam → ratio 2–3 → the arrival time stretches; normal driving → ≈1. Smoothed, so a red light doesn't make it jump.
 let paceS = [], paceLast = null, paceK = 1;
-function paceReset() { paceS = []; paceLast = null; paceK = 1; }
+function paceReset() { paceS = []; paceLast = null; paceK = 1; standT = 0; }
+let standT = 0; // seconds standing still in a row
 function pace(rate) {
   const now = Date.now();
   if (paceLast && now - paceLast.t > 400) {
     const d = dist(paceLast, me), dt = (now - paceLast.t) / 1000;
-    if (dt <= 120 && d < 1500) paceS.push({ t: now, dt, plan: d * rate });
+    if (dt <= 120 && d < 1500) {
+      const still = d < 4 && (me.speed || 0) < 1;
+      if (still) standT += dt; else standT = 0;
+      paceS.push({ t: now, dt, plan: d * rate, still });
+      // stopped over a minute (shop, petrol, waiting for someone): that is not traffic, it never adds to the time left.
+      // Short stops (lights, a jam that moves) still count.
+      if (standT > 60) { while (paceS.length && paceS[paceS.length - 1].still) paceS.pop(); }
+    }
     paceLast = { lat: me.lat, lng: me.lng, t: now };
   } else if (!paceLast) paceLast = { lat: me.lat, lng: me.lng, t: now };
-  paceS = paceS.filter(s => now - s.t < 300e3);
-  let T = 0, P = 0; for (const s of paceS) { T += s.dt; P += s.plan; }
-  const want = T < 60 || P < 20 ? 1 : Math.min(3, Math.max(0.7, T / P)); // first minute: trust the plan
-  paceK += (want - paceK) * 0.15; return paceK;
+  if (standT > 0) return paceK; // standing: keep the time as it is (a short stop is counted once you move on; a long one never)
+  let T = 0; for (let i = paceS.length - 1; i >= 0; i--) { T += paceS[i].dt; if (T > 180) { paceS.splice(0, i); break; } } // last 3 minutes of driving
+  let P = 0; T = 0; for (const x of paceS) { T += x.dt; P += x.plan; }
+  const want = T < 60 || P < 3 ? 1 : Math.min(3, Math.max(0.6, T / P)); // first minute: trust the plan
+  paceK += (want - paceK) * 0.25; return paceK;
 }
 function updateNav() {
   if (!route || !me) return;
@@ -1382,8 +1391,7 @@ function updateNav() {
   let rem = d, dur = d * rate;
   for (let i = Math.min(stepIdx, steps.length - 1); i < steps.length; i++) { rem += steps[i].distance; dur += steps[i].duration; }
   { // your real pace: slower than planned only counts for the next 3 km (a jam ends), faster than planned (open highway) counts for the whole way
-    const k = pace(rate), near = Math.min(1, 3000 / Math.max(rem, 1));
-    dur *= near * k + (1 - near) * Math.min(1, k);
+    dur *= pace(rate); // the whole distance left at the pace you are really driving (110 → shorter, slower → longer)
   }
   $('eArr').textContent = fmtClock(dur);
   $('eMin').textContent = fmtTime(dur);
