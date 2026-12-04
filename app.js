@@ -1288,7 +1288,7 @@ function chargersOnRoute() {
   list.sort((a, b) => a.along - b.along);
   route.chgOn = { src: chargers, list }; return list;
 }
-const CHG_AHEAD_M = 800;
+const CHG_AHEAD_M = 600;
 function chgStrip(el, c, d, side) {
   if (!c) { el.hidden = true; return; }
   d = Math.round(d / 10) * 10;
