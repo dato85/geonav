@@ -662,6 +662,8 @@ const longPress = ll => { if (Date.now() - lpFired < 1500) return; lpFired = Dat
   { // long-press on a charger YOU added: pick it up and move it
     const pt = map.project([ll.lng, ll.lat]), f = map.getLayer('chg') && map.queryRenderedFeatures([[pt.x - 22, pt.y - 22], [pt.x + 22, pt.y + 22]], { layers: ['chg'] }).map(h => chargers && chargers[h.properties.i]).find(p => p && p.src === 'user');
     if (f) { moveUserChg(f.id); return; }
+    const cm = map.getLayer('cams') && map.queryRenderedFeatures([[pt.x - 22, pt.y - 22], [pt.x + 22, pt.y + 22]], { layers: ['cams'] }).find(h => h.properties.user);
+    if (cm) { moveUserCam(cm.properties.id); return; }
   }
   setDestination(ll.lat, ll.lng, 'არჩეული წერტილი', `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`, true); };
 map.on('contextmenu', e => longPress(e.lngLat));
@@ -1597,6 +1599,18 @@ function addUserChg(p, name) {
 }
 // Move your own charger: a big draggable pin appears on it; drag it to the right spot (e.g. the other side of the road), it is saved when you let go
 let chgMover = null;
+function moveUserCam(id) { // same for your own cameras
+  const c = userCams.find(x => x.id === id); if (!c) return;
+  closePop(); if (chgMover) chgMover.remove();
+  const el = document.createElement('div'); el.className = 'chgmove cammove'; el.innerHTML = '📷';
+  chgMover = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([c.lng, c.lat]).addTo(map);
+  setFollow(false);
+  toast('გადაათრიე კამერა სწორ ადგილას და თითი აუშვი', 5000);
+  chgMover.on('dragend', () => {
+    const ll = chgMover.getLngLat(); c.lat = +ll.lat.toFixed(6); c.lng = +ll.lng.toFixed(6);
+    chgMover.remove(); chgMover = null; store.set('userCams', userCams); drawCams(); checkCameras(); toast('📷 კამერა გადავიტანე და დავიმახსოვრე', 3000);
+  });
+}
 function moveUserChg(id) {
   const c = userChgs.find(x => x.id === id); if (!c) return;
   closePop(); if (chgMover) chgMover.remove();
@@ -2005,8 +2019,10 @@ function camPopup(pr) {
   const el = document.createElement('div');
   const c = (pr.user ? userCams : osmCams).find(x => x.id === pr.id); if (!c) return;
   if (pr.user) {
-    el.innerHTML = `ჩემი დამატებული კამერა<div style="font-size:20px;font-weight:700;margin-top:6px;user-select:text;-webkit-user-select:text">${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}</div><button class="btn end">წაშლა</button>`;
-    el.querySelector('button').onclick = () => { closePop(); removeUserCam(c.id); };
+    el.innerHTML = `ჩემი დამატებული კამერა<div style="font-size:20px;font-weight:700;margin-top:6px;user-select:text;-webkit-user-select:text">${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}</div><button class="btn" style="margin-top:8px">📍 გადატანა</button><button class="btn end" style="margin-top:8px">წაშლა</button>`;
+    const bs = el.querySelectorAll('button');
+    bs[0].onclick = () => moveUserCam(c.id);
+    bs[1].onclick = () => { closePop(); removeUserCam(c.id); };
   } else el.innerHTML = `სიჩქარის კამერა${pr.max ? '<br>ლიმიტი: ' + esc(pr.max) : ''}<br><small style="color:#9aa3ae">OpenStreetMap</small>`;
   openPop([c.lng, c.lat], el);
 }
