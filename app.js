@@ -658,7 +658,12 @@ function drawVias() {
   viaMarkers.forEach(m => m.remove()); viaMarkers = [];
   for (const v of (dest && dest.via) || []) { const el = document.createElement('div'); el.className = 'via'; viaMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([v.lng, v.lat]).addTo(map)); }
 }
-const longPress = ll => { if (Date.now() - lpFired < 1500) return; lpFired = Date.now(); setDestination(ll.lat, ll.lng, 'არჩეული წერტილი', `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`, true); };
+const longPress = ll => { if (Date.now() - lpFired < 1500) return; lpFired = Date.now();
+  { // long-press on a charger YOU added: pick it up and move it
+    const pt = map.project([ll.lng, ll.lat]), f = map.getLayer('chg') && map.queryRenderedFeatures([[pt.x - 22, pt.y - 22], [pt.x + 22, pt.y + 22]], { layers: ['chg'] }).map(h => chargers && chargers[h.properties.i]).find(p => p && p.src === 'user');
+    if (f) { moveUserChg(f.id); return; }
+  }
+  setDestination(ll.lat, ll.lng, 'არჩეული წერტილი', `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`, true); };
 map.on('contextmenu', e => longPress(e.lngLat));
 { // touch long-press (≈0.6 s without moving) sets the destination
   let t = 0, sx = 0, sy = 0;
@@ -1589,6 +1594,20 @@ function addUserChg(p, name) {
   chgChanged();
   toastAction('⚡ დამტენი დაემატა და დავიმახსოვრე', 'გაუქმება', () => removeUserChg(c.id));
 }
+// Move your own charger: a big draggable pin appears on it; drag it to the right spot (e.g. the other side of the road), it is saved when you let go
+let chgMover = null;
+function moveUserChg(id) {
+  const c = userChgs.find(x => x.id === id); if (!c) return;
+  closePop(); if (chgMover) chgMover.remove();
+  const el = document.createElement('div'); el.className = 'chgmove'; el.innerHTML = '⚡';
+  chgMover = new maplibregl.Marker({ element: el, draggable: true }).setLngLat([c.lng, c.lat]).addTo(map);
+  setFollow(false);
+  toast('გადაათრიე დამტენი სწორ ადგილას და თითი აუშვი', 5000);
+  chgMover.on('dragend', () => {
+    const ll = chgMover.getLngLat(); c.lat = +ll.lat.toFixed(6); c.lng = +ll.lng.toFixed(6);
+    chgMover.remove(); chgMover = null; chgChanged(); toast('⚡ დამტენი გადავიტანე და დავიმახსოვრე', 3000);
+  });
+}
 function removeUserChg(id) { userChgs = userChgs.filter(c => c.id !== id); chgChanged(); toast('დამტენი წაიშალა'); }
 let chgRetry = 0, chgLoading = null;
 // One download at a time: the map, the list and the 500 m strip all ask for chargers; before, each GPS fix started its own
@@ -1642,10 +1661,11 @@ async function drawChargers() {
 function chargerPopup(p) {
   if (!p) return;
   const el = document.createElement('div');
-  el.innerHTML = `<b>${esc(p.name)}</b>${p.op && p.op !== p.name ? '<br>' + esc(p.op) : ''}${p.plugs ? '<br>🔌 ' + esc(p.plugs) : ''}<br><small style="color:#9aa3ae">${p.src === 'ocm' ? 'Open Charge Map (CC BY 4.0)' : p.src === 'user' ? 'ჩემი დამატებული' : 'OpenStreetMap'}</small><button class="btn on">წასვლა</button>${p.src === 'user' ? '<button class="btn end" style="margin-top:8px">წაშლა</button>' : ''}`;
+  el.innerHTML = `<b>${esc(p.name)}</b>${p.op && p.op !== p.name ? '<br>' + esc(p.op) : ''}${p.plugs ? '<br>🔌 ' + esc(p.plugs) : ''}<br><small style="color:#9aa3ae">${p.src === 'ocm' ? 'Open Charge Map (CC BY 4.0)' : p.src === 'user' ? 'ჩემი დამატებული' : 'OpenStreetMap'}</small><button class="btn on">წასვლა</button>${p.src === 'user' ? '<button class="btn" style="margin-top:8px">📍 გადატანა</button><button class="btn end" style="margin-top:8px">წაშლა</button>' : ''}`;
   const bs = el.querySelectorAll('button');
   bs[0].onclick = () => { closePop(); setDestination(p.lat, p.lng, p.name || 'დამტენი', 'დამტენი', true); };
-  if (bs[1]) bs[1].onclick = () => { closePop(); removeUserChg(p.id); };
+  if (bs[1]) bs[1].onclick = () => moveUserChg(p.id);
+  if (bs[2]) bs[2].onclick = () => { closePop(); removeUserChg(p.id); };
   openPop([p.lng, p.lat], el);
 }
 /* Nearby chargers list: closest first, tap to go */
