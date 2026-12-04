@@ -403,7 +403,7 @@ $('compass').onclick = $('hdgTg').onclick = () => {
 };
 
 /* ---------- Live location ---------- */
-let lastSpeedWarn = 0, offLine = false, lastSeg = 0, followedOnce = false, me = null, prev = null, heading = 0, meMarker = null, follow = false, navigating = false;
+let unmappedAt = 0, offSince = 0, lastSpeedWarn = 0, offLine = false, lastSeg = 0, followedOnce = false, me = null, prev = null, heading = 0, meMarker = null, follow = false, navigating = false;
 function onPos(p, sim) {
   if (demo && !sim) return; // ignore real GPS while the demo drive runs
   prev = me;
@@ -425,7 +425,8 @@ function onPos(p, sim) {
     me.off = sn.d;
     const agree = me.agree = course == null || Math.abs(((sn.bearing - course) % 360 + 540) % 360 - 180) < 50; // driving along the line, not across it
     const fresh = Date.now() - rerouteAt < 8000; // just switched to a new route: give it a few seconds before calling you "off" again (no flip-flop)
-    if (offLine ? sn.d < 12 && agree : fresh ? sn.d > 45 || (sn.d > 22 && !agree && (me.speed || 0) > 3) : sn.d > SNAP_M || (sn.d > 12 && !agree && (me.speed || 0) > 3)) offLine = !offLine; // turning off: let go of the line at once
+    // back on the line: within 22 m and going its way (a wide avenue: your lane can be 15–20 m from the line drawn in its middle)
+    if (offLine ? sn.d < 22 && agree : fresh ? sn.d > 45 || (sn.d > 22 && !agree && (me.speed || 0) > 3) : sn.d > SNAP_M || (sn.d > 22 && !agree && (me.speed || 0) > 3)) { offLine = !offLine; offSince = offLine ? Date.now() : 0; } // turning off: let go of the line at once
     if (!offLine) {
       me.lat = sn.lat; me.lng = sn.lng; doneFrac = sn.frac; lastSeg = sn.seg;
       const back = course != null && Math.abs(((sn.bearing - course) % 360 + 540) % 360 - 180) > 100; // snapped onto a bit going the other way: trust your real direction
@@ -825,6 +826,14 @@ async function calcRoute(fit, reroute) {
     const extra = tgs.slice(1).map(tg => both(path(tg, 'false')).then(j => ({ r: j.routes[0], tg })).catch(() => null));
     const j = await both(path(tgs[0], reroute ? 'false' : '3')).catch(e => { throw (e.errors && e.errors.find(x => x.name !== 'AbortError')) || (e.errors && e.errors[0]) || e; });
     if (routingAC !== ac) return; // a newer request replaced this one
+    if (reroute && navigating) { // the road you are on is not in the map yet (new / just rebuilt): the router starts from the nearest road it knows
+      const c0 = j.routes[0].geometry.coordinates[0], gap = dist(me, { lat: c0[1], lng: c0[0] });
+      if (gap > 45) { // don't show a route that starts somewhere else and jumps around: follow you until you reach a road the map knows
+        if (!unmappedAt) toast('ეს გზა რუკაზე ჯერ არ არის. გამოგყვები, სანამ ცნობილ გზაზე გახვალ', 5000);
+        unmappedAt = Date.now(); lastReroute = Date.now() + 5000; return; // ask again in ~10 s
+      }
+      unmappedAt = 0;
+    }
     routes = j.routes.map(r => fixTurns(mergeLegs(r)));
     // the other street sides: keep one if it is clearly quicker (cost = driving time + a little for the walk from where you stop)
     const anyM = tgs.some(t => t.match), cost = (r, tg) => r.duration + tg.gap * 0.6 + (tg.match || !anyM ? 0 : 90);
@@ -1214,6 +1223,17 @@ function routePts() {
   }
   return projCache.pts;
 }
+// where each manoeuvre sits along the route line (px from the start), worked out once per route
+function stepAlongs() {
+  if (route.stepAl) return route.stepAl;
+  const pts = routePts(), cum = projCache.cum, out = []; let from = 1;
+  for (const st of route.legs[0].steps) {
+    const P = proj(st.maneuver.location[1], st.maneuver.location[0]); let best = Infinity, at = cum[from - 1] || 0, bi = from;
+    for (let i = from; i < pts.length; i++) { const c = closestOnSeg(P, pts[i - 1], pts[i]), d = pdist(P, c); if (d < best) { best = d; at = cum[i - 1] + pdist(pts[i - 1], c); bi = i; } if (best < 1 && i > bi + 5) break; }
+    out.push(at); from = bi;
+  }
+  return route.stepAl = out;
+}
 function snapToRoute(p) {
   const pts = routePts(), P = proj(p.lat, p.lng);
   let best = Infinity, bp = pts[0], bi = 1;
@@ -1353,7 +1373,10 @@ function updateNav() {
   showChargerAhead();
   if (Date.now() - lastLayerRedraw > 60000) { lastLayerRedraw = Date.now(); drawChargers(); drawCams(); }
   const off = me.off ?? distToRoute(me);
-  offCount = (off > OFF_ROUTE_M || (offLine && off > 20) || (off > 16 && me.agree === false && (me.speed || 0) > 3)) && me.acc < 60 ? offCount + 1 : 0; // driving across/away from the line counts too // 2 fixes in a row off the line (~2 s) = you turned off
+  // off the line counts every time the arrow has let go of the route: before, "let go" (> 12 m) and "reroute" (> 20 m) disagreed,
+  // so at 13–20 m from the line (a wide avenue) the app waited forever on "calculating…" and never asked for a new route
+  offCount = (off > OFF_ROUTE_M || offLine || (off > 16 && me.agree === false && (me.speed || 0) > 3)) && me.acc < 60 ? offCount + 1 : 0;
+  if (offLine && offSince && Date.now() - offSince > 6000 && !routing) offCount = Math.max(offCount, 2); // never stay "off" without a new route // driving across/away from the line counts too // 2 fixes in a row off the line (~2 s) = you turned off
   const quick = offLine && off > 22 && (me.speed || 0) > 3 && me.agree === false; // clearly driving another road: don't wait for a 2nd fix
   rerouteTimes = rerouteTimes.filter(t => Date.now() - t < 15000);
   const gap = rerouteTimes.length >= 2 ? 8000 : 4000;
@@ -1363,18 +1386,20 @@ function updateNav() {
   dimRoute(offLine);
   if (dest && dest.via && dest.via.length && dist(me, dest.via[0]) < 60) { dest.via.shift(); drawVias(); } // passed your point
   if (offLine) { // off the old route: no stale instructions, just follow the road until the new route is ready
-    $('manIcon').innerHTML = MAN_ICON.straight; $('manDist').textContent = ''; $('manRoad').textContent = 'ახალ გზას ვითვლი…'; $('then').hidden = true;
+    $('manIcon').innerHTML = MAN_ICON.straight; $('manDist').textContent = ''; $('manRoad').textContent = Date.now() - unmappedAt < 20000 ? 'ეს გზა რუკაზე ჯერ არ არის · გამოგყვები' : 'ახალ გზას ვითვლი…'; $('then').hidden = true;
     return;
   }
   const steps = route.legs[0].steps;
   if (stepIdx === 0) stepIdx = 1; // step 0 is "depart"; show the first real manoeuvre
+  // move on to the next instruction once you are past the turn ALONG THE ROUTE (on wide avenues and squares you may never come within 25 m of the turn's point)
+  const sa = stepAlongs(), m0 = pxToM(me.lat), mine = doneFrac * (projCache.cum[projCache.cum.length - 1] || 1) * m0;
   while (stepIdx < steps.length - 1) {
     const [x, y] = steps[stepIdx].maneuver.location;
-    if (dist(me, { lat: y, lng: x }) < 25) { stepIdx++; } else break;
+    if (dist(me, { lat: y, lng: x }) < 25 || sa[stepIdx] * m0 < mine - 5) { stepIdx++; } else break;
   }
   const next = steps[Math.min(stepIdx, steps.length - 1)];
   const [x, y] = next.maneuver.location;
-  const d = dist(me, { lat: y, lng: x });
+  const d = Math.max(0, Math.min(dist(me, { lat: y, lng: x }) * 1.6, sa[Math.min(stepIdx, steps.length - 1)] * m0 - mine)) || dist(me, { lat: y, lng: x }); // metres along the road to the turn
   $('manIcon').innerHTML = iconFor(next);
   $('manDist').textContent = fmtDist(d);
   $('manRoad').textContent = stepLabel(next);
