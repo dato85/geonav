@@ -42,7 +42,7 @@ const DUR = [['1 დღე', 1], ['7 დღე', 7], ['30 დღე', 30], ['ს
 const fmt = e => e ? new Date(e * 1000).toLocaleDateString('ka-GE', { day: 'numeric', month: 'short', year: 'numeric' }) : 'სამუდამოდ';
 function list() {
   if (!issued.length) return '';
-  return '<h2>გაცემული დაშვებები</h2><div class="card">' + issued.slice().reverse().map(x => `<div class="it"><span>${esc(x.n || 'უსახელო')}<br><small>კოდი: ${esc(x.i)}</small></span><span>${x.e && x.e * 1000 < Date.now() ? '<span class="bad">ვადაგასული</span>' : esc(fmt(x.e))}<br><button class="rv" data-i="${esc(x.i)}" data-n="${esc(x.n || 'უსახელო')}" style="margin-top:6px;padding:6px 10px;border-radius:10px;border:1px solid #a33;background:#3a1418;color:#fff;font:inherit;font-size:14px">🚫 გაუქმება</button></span></div>`).join('') + '</div><p>„🚫 გაუქმება“ დააკოპირებს მოკლე ტექსტს. ჩასვი და გაუგზავნე Claude-ს: ის ამ მოწყობილობას დაკეტავს, შემდეგ გახსნაზე იქ რუკა აღარ გაიხსნება.</p>';
+  return '<h2>გაცემული დაშვებები</h2><div class="card">' + issued.slice().reverse().map(x => `<div class="it"><span>${esc(x.n || 'უსახელო')}<br><small>კოდი: ${esc(x.i)}</small></span><span>${x.e && x.e * 1000 < Date.now() ? '<span class="bad">ვადაგასული</span>' : esc(fmt(x.e))}<br>${x.rv ? '<span class="bad">გაუქმებულია</span>' : `<button class="rv" data-i="${esc(x.i)}" data-n="${esc(x.n || 'უსახელო')}" style="margin-top:6px;padding:6px 10px;border-radius:10px;border:1px solid #a33;background:#3a1418;color:#fff;font:inherit;font-size:14px">🚫 გაუქმება</button>`}</span></div>`).join('') + '</div><p>„🚫 გაუქმება“: ის მოწყობილობა შემდეგ გახსნაზე აღარ გაიხსნება (დაახლ. 1–2 წუთში ძალაში შედის).</p>';
 }
 const r = H.get('r');
 if (!owner) {
@@ -83,7 +83,43 @@ if (!owner) {
     } catch (e) { $('go').disabled = false; $('st').innerHTML = '<span class="bad">' + (e.message === 'net' ? 'ინტერნეტს ვერ დავუკავშირდი, სცადე თავიდან' : 'მფლობელის გასაღები არასწორია') + '</span>'; }
   };
 } else {
-  document.addEventListener('click', async e => { const b = e.target.closest('.rv'); if (!b) return; const t = `GeoNav: გააუქმე დაშვება · ${b.dataset.n} · კოდი ${b.dataset.i}`; try { await navigator.clipboard.writeText(t); b.textContent = '✓ დაკოპირდა'; } catch { prompt('დააკოპირე და გაუგზავნე Claude-ს:', t); } }, { once: false });
+  // Revoke by yourself: the phone writes the code into data/revoked.json on GitHub with YOUR key (a GitHub token that can only edit this app),
+  // kept only on this phone. Every car checks that list each time the map opens.
+  const GH = 'https://api.github.com/repos/dato85/geonav/contents/data/revoked.json';
+  async function revoke(id) {
+    const tok = localStorage.getItem('gnGhTok'); if (!tok) throw new Error('notok');
+    const h = { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json' };
+    const r = await fetch(GH + '?ref=main', { headers: h }); if (r.status === 401 || r.status === 403) throw new Error('badtok'); if (!r.ok) throw new Error('net');
+    const f = await r.json(), list = JSON.parse(decodeURIComponent(escape(atob(f.content.replace(/\s/g, '')))) || '[]');
+    if (!list.includes(id)) list.push(id);
+    const body = { message: 'Revoke access ' + id, content: btoa(JSON.stringify(list) + '\n'), sha: f.sha, branch: 'main' };
+    const w = await fetch(GH, { method: 'PUT', headers: h, body: JSON.stringify(body) }); if (w.status === 401 || w.status === 403) throw new Error('badtok'); if (!w.ok) throw new Error('net');
+  }
+  function tokSetup(then) {
+    const d = document.createElement('div'); d.className = 'card'; d.innerHTML = `<b>ერთჯერადი მომზადება</b><p>გაუქმება შენი GitHub-ის „გასაღებით“ ხდება, რომელიც მხოლოდ ამ აპის სიას ცვლის და მხოლოდ ამ ტელეფონში ინახება.</p>
+<p>1. გახსენი <a style="color:#7fb0ff" href="https://github.com/settings/personal-access-tokens/new" target="_blank">ეს ბმული</a> (GitHub-ში შესული უნდა იყო).<br>2. Token name: <b>geonav</b>, Expiration: <b>No expiration</b> (ან 1 წელი).<br>3. Repository access → <b>Only select repositories</b> → <b>dato85/geonav</b>.<br>4. Permissions → Repository permissions → <b>Contents</b> → <b>Read and write</b>.<br>5. <b>Generate token</b>, დააკოპირე და ჩასვი აქ:</p>
+<input id="ghTok" placeholder="github_pat_…" autocomplete="off"><button class="go" id="ghSave">შენახვა და გაუქმება</button>`;
+    $('main').prepend(d); d.scrollIntoView();
+    $('ghSave').onclick = () => { const v = $('ghTok').value.trim(); if (!/^(github_pat_|ghp_)/.test(v)) { alert('ეს GitHub-ის გასაღებს არ ჰგავს'); return; } localStorage.setItem('gnGhTok', v); d.remove(); then(); };
+  }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('.rv'); if (!b) return;
+    const go = async () => {
+      if (!confirm(`გავაუქმო დაშვება: ${b.dataset.n}?\nიმ მოწყობილობაზე რუკა შემდეგ გახსნაზე აღარ გაიხსნება.`)) return;
+      b.disabled = true; b.textContent = 'ვაუქმებ…';
+      try {
+        await revoke(b.dataset.i);
+        const it = issued.find(x => x.i === b.dataset.i); if (it) { it.rv = 1; localStorage.setItem('gnIssued', JSON.stringify(issued)); }
+        b.outerHTML = '<span class="bad">გაუქმებულია</span>';
+      } catch (err) {
+        b.disabled = false; b.textContent = '🚫 გაუქმება';
+        if (err.message === 'notok') tokSetup(go);
+        else if (err.message === 'badtok') { localStorage.removeItem('gnGhTok'); alert('GitHub-ის გასაღები არ მუშაობს (ვადა გაუვიდა ან უფლება აკლია). შექმენი ახალი.'); tokSetup(go); }
+        else alert('ინტერნეტს ვერ დავუკავშირდი, სცადე თავიდან');
+      }
+    };
+    if (!localStorage.getItem('gnGhTok')) tokSetup(go); else go();
+  });
   $('main').innerHTML = '<p>ეს ტელეფონი მფლობელია. მანქანის დასაშვებად ტელეფონის კამერით დაასკანერე დაკეტილ ეკრანზე გამოსული QR-კოდი.</p>' + list() + pubShow();
 }
 </script>
