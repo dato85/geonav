@@ -90,10 +90,24 @@ function carSvg(p = carPref()) { return `<svg viewBox="${p.shape === 'car' ? '9 
 
 /* ---------- Map (MapLibre GL + OpenFreeMap vector tiles: free, no key) ---------- */
 const last = store.get('lastView2', { lat: 41.7151, lng: 44.8271, z: 12 }); // Tbilisi
-const lite = store.get('lite', false); // light mode: less memory/GPU for the Tesla browser
+// Light mode for slower car computers (Tesla MCU2 = Intel Atom): no 3D tilt/buildings, fewer effects, lighter tiles.
+// Turns itself on: by the graphics chip (Intel in a Tesla), or later if the map runs slowly. Your own switch in settings always wins.
+function slowCar() {
+  if (window.__gnTest) return false;
+  try {
+    const gl = document.createElement('canvas').getContext('webgl'); if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info'), r = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    const lc = gl.getExtension('WEBGL_lose_context'); if (lc) lc.loseContext();
+    if (/Intel/i.test(r) && (/Tesla/i.test(navigator.userAgent) || /HD Graphics 5\d\d|APL|Apollo|Atom/i.test(r))) return true; // Tesla MCU2 (Atom, Intel HD 505)
+    if (/llvmpipe|softpipe|software/i.test(r)) return true; // no graphics chip at all
+  } catch {}
+  return (navigator.hardwareConcurrency || 8) <= 2;
+}
+const liteSet = store.get('lite', null), liteAuto = liteSet == null && (store.get('liteAuto', false) || slowCar());
+const lite = liteSet ?? liteAuto;
 const map = new maplibregl.Map({
   container: 'map', center: [last.lng, last.lat], zoom: last.z, maxPitch: 60,
-  ...(lite ? { pixelRatio: 1, maxTileCacheSize: 30, antialias: false } : {}),
+  ...(lite ? { pixelRatio: 1, maxTileCacheSize: 30, antialias: false, fadeDuration: 0, refreshExpiredTiles: false } : {}),
   style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#1b1f24' } }] },
   attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false, fadeDuration: 150
 });
@@ -188,8 +202,9 @@ async function getStyle(mode) {
       'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0]
     }
   };
-  if (bi >= 0) layers.splice(bi, 1, bld, line);
-  else { const at = layers.findIndex(l => l.type === 'symbol'); layers.splice(at, 0, bld, line); }
+  const bl = lite ? [bld] : [bld, line]; // light mode: no building outlines
+  if (bi >= 0) layers.splice(bi, 1, ...bl);
+  else { const at = layers.findIndex(l => l.type === 'symbol'); layers.splice(at, 0, ...bl); }
   // 3D buildings (and then our route) go above ALL roads, bridges and buildings, under the labels
   let lastNonSym = -1; layers.forEach((l, i) => { if (l.type !== 'symbol') lastNonSym = i; });
   layers.splice(lastNonSym + 1, 0, ext);
@@ -357,7 +372,7 @@ function glideTo(lat, lng, h, kmh) {
 }
 function frame(now) {
   anim.raf = 0;
-  if (now - anim.lastFrame < 30) { anim.raf = requestAnimationFrame(frame); return; } // ~30 fps is plenty, saves the car's CPU
+  if (now - anim.lastFrame < (lite ? 50 : 30)) { anim.raf = requestAnimationFrame(frame); return; } // ~30 fps is plenty (20 in light mode), saves the car's CPU
   anim.lastFrame = now;
   const k = Math.min(1, (now - anim.t0) / anim.dur), f = anim.from, t = anim.to;
   let c, more = k < 1;
@@ -2267,6 +2282,17 @@ $('houseTg').classList.toggle('on', store.get('houseNums', true));
 $('houseTg').onclick = () => { const on = !store.get('houseNums', true); store.set('houseNums', on); $('houseTg').classList.toggle('on', on); if (map.getLayer('gn-housenum')) map.setLayoutProperty('gn-housenum', 'visibility', on ? 'visible' : 'none'); };
 $('liteTg').classList.toggle('on', lite);
 $('liteTg').onclick = () => { store.set('lite', !lite); location.reload(); };
+if (liteAuto) $('liteTg').parentElement.firstElementChild.insertAdjacentHTML('beforeend', ' <small style="opacity:.6">· ჩაირთო თავისით</small>');
+// Map running slowly (fewer than ~20 frames a second while it moves)? Light mode from the next start (now, if you're not driving a route).
+if (!lite && liteSet == null && !window.__gnTest) map.once('load', () => setTimeout(() => {
+  let n = 0, t0 = performance.now(); const tick = t => { n++; if (t - t0 < 4000) requestAnimationFrame(tick); else done(); };
+  const done = () => { const fps = n / ((performance.now() - t0) / 1000); if (fps >= 20) return;
+    store.set('liteAuto', true);
+    if (navigating) toast('ეს კომპიუტერი ნელია: შემდეგ გახსნაზე მსუბუქი რეჟიმი ჩაირთვება', 5000);
+    else { toast('ეს კომპიუტერი ნელია: მსუბუქ რეჟიმზე გადავდივარ…', 3000); setTimeout(() => location.reload(), 3000); } };
+  map.triggerRepaint(); const rp = setInterval(() => map.triggerRepaint(), 30); setTimeout(() => clearInterval(rp), 4000); // keep it drawing so we measure real work
+  requestAnimationFrame(tick);
+}, 8000));
 if (lite) $('view3d').hidden = true;
 /* ---------- Saved places: Home / Work ---------- */
 const PL = { home: { btn: 'plHome', info: 'homeInfo', name: 'სახლი' }, work: { btn: 'plWork', info: 'workInfo', name: 'სამსახური' } };

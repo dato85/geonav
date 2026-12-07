@@ -42,7 +42,7 @@ const DUR = [['1 დღე', 1], ['7 დღე', 7], ['30 დღე', 30], ['ს
 const fmt = e => e ? new Date(e * 1000).toLocaleDateString('ka-GE', { day: 'numeric', month: 'short', year: 'numeric' }) : 'სამუდამოდ';
 function list() {
   if (!issued.length) return '';
-  return '<h2>გაცემული დაშვებები</h2><div class="card">' + issued.slice().reverse().map(x => `<div class="it"><span>${esc(x.n || 'უსახელო')}<br><small>კოდი: ${esc(x.i)}</small></span><span>${x.e && x.e * 1000 < Date.now() ? '<span class="bad">ვადაგასული</span>' : esc(fmt(x.e))}</span></div>`).join('') + '</div><p>დაშვების გასაუქმებლად Claude-ს გაუგზავნე მისი კოდი.</p>';
+  return '<h2>გაცემული დაშვებები</h2><div class="card">' + issued.slice().reverse().map(x => `<div class="it"><span>${esc(x.n || 'უსახელო')}<br><small>კოდი: ${esc(x.i)}</small></span><span>${x.e && x.e * 1000 < Date.now() ? '<span class="bad">ვადაგასული</span>' : esc(fmt(x.e))}<br><button class="rv" data-i="${esc(x.i)}" data-n="${esc(x.n || 'უსახელო')}" style="margin-top:6px;padding:6px 10px;border-radius:10px;border:1px solid #a33;background:#3a1418;color:#fff;font:inherit;font-size:14px">🚫 გაუქმება</button></span></div>`).join('') + '</div><p>„🚫 გაუქმება“ დააკოპირებს მოკლე ტექსტს. ჩასვი და გაუგზავნე Claude-ს: ის ამ მოწყობილობას დაკეტავს, შემდეგ გახსნაზე იქ რუკა აღარ გაიხსნება.</p>';
 }
 const r = H.get('r');
 if (!owner) {
@@ -83,6 +83,7 @@ if (!owner) {
     } catch (e) { $('go').disabled = false; $('st').innerHTML = '<span class="bad">' + (e.message === 'net' ? 'ინტერნეტს ვერ დავუკავშირდი, სცადე თავიდან' : 'მფლობელის გასაღები არასწორია') + '</span>'; }
   };
 } else {
+  document.addEventListener('click', async e => { const b = e.target.closest('.rv'); if (!b) return; const t = `GeoNav: გააუქმე დაშვება · ${b.dataset.n} · კოდი ${b.dataset.i}`; try { await navigator.clipboard.writeText(t); b.textContent = '✓ დაკოპირდა'; } catch { prompt('დააკოპირე და გაუგზავნე Claude-ს:', t); } }, { once: false });
   $('main').innerHTML = '<p>ეს ტელეფონი მფლობელია. მანქანის დასაშვებად ტელეფონის კამერით დაასკანერე დაკეტილ ეკრანზე გამოსული QR-კოდი.</p>' + list() + pubShow();
 }
 </script>
