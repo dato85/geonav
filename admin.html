@@ -40,9 +40,13 @@ const pubShow = () => `<h2>შენი საჯარო გასაღებ
 const issued = JSON.parse(localStorage.getItem('gnIssued') || '[]');
 const DUR = [['1 დღე', 1], ['7 დღე', 7], ['30 დღე', 30], ['სამუდამოდ', 0]];
 const fmt = e => e ? new Date(e * 1000).toLocaleDateString('ka-GE', { day: 'numeric', month: 'short', year: 'numeric' }) : 'სამუდამოდ';
-function list() {
-  if (!issued.length) return '';
-  return '<h2>გაცემული დაშვებები</h2><div class="card">' + issued.slice().reverse().map(x => `<div class="it"><span>${esc(x.n || 'უსახელო')}<br><small>კოდი: ${esc(x.i)}</small></span><span>${x.e && x.e * 1000 < Date.now() ? '<span class="bad">ვადაგასული</span>' : esc(fmt(x.e))}<br>${x.rv ? '<span class="bad">გაუქმებულია</span>' : `<button class="rv" data-i="${esc(x.i)}" data-n="${esc(x.n || 'უსახელო')}" style="margin-top:6px;padding:6px 10px;border-radius:10px;border:1px solid #a33;background:#3a1418;color:#fff;font:inherit;font-size:14px">🚫 გაუქმება</button>`}</span></div>`).join('') + '</div><p>„🚫 გაუქმება“: ის მოწყობილობა შემდეგ გახსნაზე აღარ გაიხსნება (დაახლ. 1–2 წუთში ძალაში შედის).</p>';
+let revoked = new Set();
+// Revoked passes are hidden. The server list (data/revoked.json) also covers ones revoked from elsewhere.
+fetch('data/revoked.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(a => { revoked = new Set(a); const el = document.getElementById('iss'); if (el) el.innerHTML = list(1); }).catch(() => {});
+function list(inner) {
+  const l = issued.filter(x => !x.rv && !revoked.has(x.i));
+  const h = l.length ? '<h2>გაცემული დაშვებები</h2><div class="card">' + l.slice().reverse().map(x => `<div class="it"><span>${esc(x.n || 'უსახელო')}<br><small>კოდი: ${esc(x.i)}</small></span><span>${x.e && x.e * 1000 < Date.now() ? '<span class="bad">ვადაგასული</span>' : esc(fmt(x.e))}<br>${x.rv ? '<span class="bad">გაუქმებულია</span>' : `<button class="rv" data-i="${esc(x.i)}" data-n="${esc(x.n || 'უსახელო')}" style="margin-top:6px;padding:6px 10px;border-radius:10px;border:1px solid #a33;background:#3a1418;color:#fff;font:inherit;font-size:14px">🚫 გაუქმება</button>`}</span></div>`).join('') + '</div><p>„🚫 გაუქმება“: ის მოწყობილობა შემდეგ გახსნაზე აღარ გაიხსნება (დაახლ. 1–2 წუთში ძალაში შედის) და სიიდან გაქრება.</p>' : '';
+  return inner ? h : '<div id="iss">' + h + '</div>';
 }
 const r = H.get('r');
 if (!owner) {
@@ -110,7 +114,7 @@ if (!owner) {
       try {
         await revoke(b.dataset.i);
         const it = issued.find(x => x.i === b.dataset.i); if (it) { it.rv = 1; localStorage.setItem('gnIssued', JSON.stringify(issued)); }
-        b.outerHTML = '<span class="bad">გაუქმებულია</span>';
+        b.closest('.it').remove(); if (!document.querySelector('#iss .it')) document.getElementById('iss').innerHTML = '';
       } catch (err) {
         b.disabled = false; b.textContent = '🚫 გაუქმება';
         if (err.message === 'notok') tokSetup(go);
@@ -120,7 +124,38 @@ if (!owner) {
     };
     if (!localStorage.getItem('gnGhTok')) tokSetup(go); else go();
   });
-  $('main').innerHTML = '<p>ეს ტელეფონი მფლობელია. მანქანის დასაშვებად ტელეფონის კამერით დაასკანერე დაკეტილ ეკრანზე გამოსული QR-კოდი.</p>' + list() + pubShow();
+  $('main').innerHTML = '<p>ეს ტელეფონი მფლობელია. მანქანის დასაშვებად ტელეფონის კამერით დაასკანერე დაკეტილ ეკრანზე გამოსული QR-კოდი.</p><button class="go" id="inv" style="background:var(--a)">🔢 დაშორებით დაშვება: კოდის შექმნა</button><div id="invBox"></div>' + list() + pubShow();
+  // Remote approval: make a short code, send it to the person; when they type it on their locked screen, the request appears here.
+  // Codes are kept on this phone for 3 days, so the page need not be open when they type it: the car keeps asking and the request shows up the next time this page is opened.
+  const INV_MS = 3 * 864e5, invGet = () => { try { return (JSON.parse(localStorage.getItem('gnInvites')) || []).filter(x => x.t > Date.now() - INV_MS); } catch { return []; } };
+  const invSet = l => localStorage.setItem('gnInvites', JSON.stringify(l));
+  const invLs = {};
+  const invShow = () => {
+    const l = invGet();
+    $('invBox').innerHTML = l.length ? l.map(x => `<div class="card" style="text-align:center"><div style="font-size:40px;font-weight:800;letter-spacing:.18em;margin:6px 0;user-select:text;-webkit-user-select:text">${x.c}</div><button class="go invSh" data-c="${x.c}" style="background:#2a3038;font-size:18px;min-height:52px">📤 კოდის გაზიარება</button><p>⏳ ველოდები მოთხოვნას. გვერდი შეგიძლია დახურო: როცა ის კოდს ჩაწერს, მოთხოვნა აქ გამოჩნდება, როგორც კი ამ გვერდს გახსნი. კოდი ${Math.max(1, Math.ceil((x.t + INV_MS - Date.now()) / 36e5))} საათი მოქმედებს.</p><button class="invX" data-c="${x.c}" style="background:none;border:0;color:#9aa;font-size:16px;text-decoration:underline">კოდის წაშლა</button></div>`).join('') : '';
+    document.querySelectorAll('.invSh').forEach(b => b.onclick = async () => { const t = 'GeoNav-ის კოდი: ' + b.dataset.c + ' (დაკეტილ ეკრანზე ჩაწერე და დააჭირე „გაგზავნა“)'; try { if (navigator.share) await navigator.share({ text: t }); else { await navigator.clipboard.writeText(t); b.textContent = '✓ დაკოპირდა'; } } catch {} });
+    document.querySelectorAll('.invX').forEach(b => b.onclick = () => { const x = invGet().find(y => y.c === b.dataset.c); if (x && invLs[x.h]) { invLs[x.h].close(); delete invLs[x.h]; } invSet(invGet().filter(y => y.c !== b.dataset.c)); invShow(); });
+  };
+  const invListen = x => {
+    if (invLs[x.h]) return;
+    invLs[x.h] = GeoLink.listen('geonav/inv/' + x.h, m => {
+      let q; try { q = JSON.parse(new TextDecoder().decode(m)); } catch { return; } if (!q || !q.r || !q.d) return;
+      Object.values(invLs).forEach(L => L.close());
+      invSet(invGet().filter(y => y.h !== x.h)); // one code, one car
+      try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch {}
+      try { if ('Notification' in window && Notification.permission === 'granted') new Notification('GeoNav: ახალი მოთხოვნა', { body: 'ვიღაცამ კოდი ჩაწერა და დაშვებას ითხოვს' }); } catch {}
+      document.title = '🔔 ახალი მოთხოვნა · GeoNav';
+      location.hash = 'r=' + q.r + '.' + q.d; location.reload(); // the usual approve screen: name + how many days
+    });
+  };
+  invSet(invGet()); invShow(); invGet().forEach(invListen);
+  $('inv').onclick = async () => {
+    const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', code = Array.from(crypto.getRandomValues(new Uint8Array(6)), x => A[x % A.length]).join('');
+    const h = b64e(new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode('gn-inv:' + code)))).slice(0, 16);
+    const x = { c: code, h, t: Date.now() };
+    invSet([x, ...invGet()]); invShow(); invListen(x);
+    try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch {}
+  };
 }
 </script>
 </body>
