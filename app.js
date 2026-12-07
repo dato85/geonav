@@ -100,7 +100,7 @@ const map = new maplibregl.Map({
 window.gnMap = map; // for debugging
 try { document.getElementById('appVer').textContent = 'ვერსია ' + (([...document.scripts].map(x => x.src).find(x => /app\.js\?v=/.test(x)) || '').match(/v=(\d+)/) || [])[1]; } catch {}
 window.gnPos = (lat, lng, speed, hdg, acc = 5) => onPos({ coords: { latitude: lat, longitude: lng, speed, heading: hdg, accuracy: acc } }, true); // testing hook
-window.gnDest = (...a) => setDestination(...a); window.gnNav = () => ({ offLine, me, route, routing, dest, navigating, setChargers: v => { chargers = v; }, recalc: () => calcRoute(false), vias: () => drawVias(), mk: meMarker && meMarker.getLngLat(), done: shownFrac }); // testing hooks
+window.gnDest = (...a) => setDestination(...a); window.gnNav = () => ({ offLine, me, route, routing, dest, navigating, setChargers: v => { chargers = v; }, recalc: () => calcRoute(false), vias: () => drawVias(), mk: meMarker && meMarker.getLngLat(), cur: () => anim.cur && { ...anim.cur }, done: shownFrac }); // testing hooks
 map.keyboard.disableRotation(); // touch: drag, pinch-zoom, two-finger rotate and tilt all work
 let lvT = 0;
 map.on('moveend', () => { clearTimeout(lvT); lvT = setTimeout(() => { const c = map.getCenter(); store.set('lastView2', { lat: c.lat, lng: c.lng, z: Math.round(map.getZoom()) }); }, 2000); });
@@ -343,7 +343,11 @@ function glideTo(lat, lng, h, kmh) {
   anim.from = anim.cur || { lat, lng, h }; anim.to = { lat, lng, h, kmh }; anim.t0 = now;
   anim.fFrom = shownFrac; anim.fTo = navigating ? doneFrac : 0;
   // On the blue line: between GPS fixes keep moving along the route at your speed (dead reckoning), so the arrow and the grey part don't lag
-  if (navigating && route && !offLine && me && (me.speed || 0) > 2) { routePts(); const tot = projCache.cum[projCache.cum.length - 1] || 1; anim.pred = { along: doneFrac * tot, t: now, v: me.speed / pxToM(lat), tot }; }
+  if (navigating && route && !offLine && me && me.agree !== false && (me.speed || 0) > 2) {
+    routePts(); const tot = projCache.cum[projCache.cum.length - 1] || 1, along = doneFrac * tot;
+    const nx = stepAlongs().find(x => x > along - 1 / pxToM(lat)); // the next turn ahead on the line: never glide around it before the GPS says you took it
+    anim.pred = { along, t: now, v: me.speed / pxToM(lat), tot, cap: nx != null ? nx : tot };
+  }
   else { anim.pred = null; anim.lastAlong = null; }
   if (!followedOnce && follow) {
     followedOnce = true;
@@ -360,7 +364,7 @@ function frame(now) {
   const pr = anim.pred, pts = pr && projCache.r === route ? projCache.pts : null;
   if (pts && pts.length > 1) { // predicted point on the route, the marker eases towards it (smooth correction at each new fix)
     const dt = Math.min(1.6, (now - pr.t) / 1000), cum = projCache.cum;
-    let along = Math.min(pr.tot, pr.along + pr.v * 0.92 * dt);
+    let along = Math.min(pr.tot, pr.cap, pr.along + pr.v * 0.92 * dt);
     if (anim.lastAlong != null && anim.lastAlong > along && (anim.lastAlong - along) * pxToM(t.lat) < 30) along = anim.lastAlong; // never slide backwards on small corrections
     anim.lastAlong = along;
     let lo = 1, hi = cum.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] < along) lo = m + 1; else hi = m; }
@@ -403,7 +407,7 @@ $('compass').onclick = $('hdgTg').onclick = () => {
 };
 
 /* ---------- Live location ---------- */
-let unmappedAt = 0, offSince = 0, lastSpeedWarn = 0, offLine = false, lastSeg = 0, followedOnce = false, me = null, prev = null, heading = 0, meMarker = null, follow = false, navigating = false;
+let disN = 0, unmappedAt = 0, offSince = 0, lastSpeedWarn = 0, offLine = false, lastSeg = 0, followedOnce = false, me = null, prev = null, heading = 0, meMarker = null, follow = false, navigating = false;
 function onPos(p, sim) {
   if (demo && !sim) return; // ignore real GPS while the demo drive runs
   prev = me;
@@ -423,18 +427,23 @@ function onPos(p, sim) {
   if (navigating && route) {
     const sn = snapToRoute(me);
     me.off = sn.d;
-    const agree = me.agree = course == null || Math.abs(((sn.bearing - course) % 360 + 540) % 360 - 180) < 50; // driving along the line, not across it
-    const fresh = Date.now() - rerouteAt < 8000; // just switched to a new route: give it a few seconds before calling you "off" again (no flip-flop)
-    // back on the line: within 22 m and going its way (a wide avenue: your lane can be 15–20 m from the line drawn in its middle)
-    if (offLine ? sn.d < 22 && agree : fresh ? sn.d > 45 || (sn.d > 22 && !agree && (me.speed || 0) > 3) : sn.d > SNAP_M || (sn.d > 22 && !agree && (me.speed || 0) > 3)) { offLine = !offLine; offSince = offLine ? Date.now() : 0; } // turning off: let go of the line at once
+    // The blue line only "holds" the arrow while you are really driving along it: close to it AND in its direction.
+    // Going straight where the route turns (or turning where it goes straight) = the GPS course and the line disagree:
+    // from that moment the arrow follows YOUR course on the real road, never the route's turn (that was the jumping and spinning).
+    const v = me.speed || 0, dAng = course == null ? 0 : Math.min(...sn.ways.map(w => Math.abs(((w - course) % 360 + 540) % 360 - 180)));
+    const agree = me.agree = course == null || v < 3 || dAng < 40;
+    disN = agree ? 0 : disN + 1;
+    const fresh = Date.now() - rerouteAt < 8000; // just switched to a new route: a little more patience before calling you "off" again
     if (!offLine) {
+      if (sn.d > (fresh ? 45 : SNAP_M) || (disN >= 2 && sn.d > 6) || (disN >= 1 && sn.d > 15)) { offLine = true; offSince = Date.now(); }
+    } else if (sn.d < 22 && agree && (course != null || v < 2)) { offLine = false; offSince = 0; } // back on the line, going its way
+    if (!offLine && agree) {
       me.lat = sn.lat; me.lng = sn.lng; doneFrac = sn.frac; lastSeg = sn.seg;
-      const back = course != null && Math.abs(((sn.bearing - course) % 360 + 540) % 360 - 180) > 100; // snapped onto a bit going the other way: trust your real direction
-      heading = back ? heading : (lerpAng(heading, sn.bearing, 0.6) % 360 + 360) % 360;
-    }
-    else {
+      if (course == null || Math.abs(((sn.bearing - course) % 360 + 540) % 360 - 180) < 40) heading = (lerpAng(heading, sn.bearing, 0.6) % 360 + 360) % 360;
+    } else { // off the line, or leaving it right now: your real road and your real direction
       const rs = snapToRoads(me, course);
-      if (rs) { me.lat = rs.lat; me.lng = rs.lng; if ((me.speed || 0) > 2) heading = (lerpAng(heading, rs.bearing, 0.5) % 360 + 360) % 360; }
+      const ok = rs && dist(rs, me) < 20 && (course == null || Math.abs(((rs.bearing - course) % 360 + 540) % 360 - 180) < 30);
+      if (ok) { me.lat = rs.lat; me.lng = rs.lng; if (v > 2) heading = (lerpAng(heading, rs.bearing, 0.5) % 360 + 360) % 360; }
       else if (prev && dist(prev, me) < 40) { me.lat = prev.lat + (me.lat - prev.lat) * 0.7; me.lng = prev.lng + (me.lng - prev.lng) * 0.7; } // damp sideways GPS jumps
     }
   } else if (!demo && (me.speed || 0) > 3 && course != null) { // driving without a route: keep the arrow on the street too (GPS can sit a lane or a pavement off)
@@ -464,9 +473,9 @@ function onPos(p, sim) {
   learnSpeed(me);
   { const l = trackPts[trackPts.length - 1]; if (!l || dist(l, me) > 30) { trackPts.push({ lat: me.lat, lng: me.lng }); if (trackPts.length > 120) trackPts.shift(); } }
   if (navigating && Math.abs(doneFrac - jamFrom) > 0.01 && map.getLayer('jam-line')) { jamFrom = doneFrac; map.setFilter('jam-line', ['>=', ['get', 'f'], jamFrom]); if (map.getLayer('jam-ghost')) map.setFilter('jam-ghost', ['>=', ['get', 'f'], jamFrom]); } // passed slow parts disappear
+  if (navigating) updateNav();
   glideTo(me.lat, me.lng, heading, kmh);
   checkCameras();
-  if (navigating) updateNav();
 }
 function setFollow(on) {
   if (on && !follow) followedOnce = false;
@@ -842,6 +851,10 @@ async function calcRoute(fit, reroute) {
       unmappedAt = 0;
     }
     routes = j.routes.map(r => fixTurns(mergeLegs(r)));
+    if (reroute && navigating) for (const r of routes) { // the request started a little ahead of you: join the line from where you are now
+      const c0 = r.geometry.coordinates[0], gap = dist(me, { lat: c0[1], lng: c0[0] }), st0 = r.legs[0].steps[0];
+      if (gap > 6 && gap < 150) { const p = [me.lng, me.lat]; r.geometry.coordinates.unshift(p); if (st0.geometry) st0.geometry.coordinates.unshift(p); st0.distance += gap; st0.duration += gap / Math.max(me.speed || 0, 6); r.distance += gap; r.duration += gap / Math.max(me.speed || 0, 6); st0.maneuver.location = p; }
+    }
     // the other street sides: keep one if it is clearly quicker (cost = driving time + a little for the walk from where you stop)
     const anyM = tgs.some(t => t.match), cost = (r, tg) => r.duration + tg.gap * 0.6 + (tg.match || !anyM ? 0 : 90);
     let bestC = cost(routes[0], tgs[0]);
@@ -1249,8 +1262,13 @@ function snapToRoute(p) {
   scan(lo, hi);
   if (best * pxToM(p.lat) > 60) scan(1, pts.length); // far from where we were: search the whole route
   const ll = unproj(bp), a = unproj(pts[bi - 1]), b = unproj(pts[Math.min(bi, pts.length - 1)]);
-  const cum = projCache.cum, tot = cum[cum.length - 1] || 1;
-  return { lat: ll.lat, lng: ll.lng, d: best * pxToM(p.lat), bearing: bearing(a, b), seg: bi - 1, frac: (cum[bi - 1] + pdist(pts[bi - 1], bp)) / tot };
+  const cum = projCache.cum, tot = cum[cum.length - 1] || 1, m = pxToM(p.lat);
+  // which way(s) the line goes here: this piece, and the next piece if its start (a corner) is within 25 m.
+  // Already PAST the corner (the nearest point is the corner itself): only the next piece counts — going straight on past a turn is not "on the route".
+  const nxt = bi < pts.length - 1 ? bearing(b, unproj(pts[bi + 1])) : null, toEnd = pdist(bp, pts[Math.min(bi, pts.length - 1)]) * m;
+  const past = nxt != null && toEnd < 0.5 && best * m > 3;
+  const ways = past ? [nxt] : nxt != null && toEnd < 25 ? [bearing(a, b), nxt] : [bearing(a, b)];
+  return { lat: ll.lat, lng: ll.lng, d: best * m, bearing: past ? nxt : bearing(a, b), ways, seg: bi - 1, frac: (cum[bi - 1] + pdist(pts[bi - 1], bp)) / tot };
 }
 // Off the blue line: keep the arrow on the real street you are driving (OSM roads around you), not on the old route
 // The map's own road lines (already on screen, no download): used when the road list from OSM is not loaded yet
