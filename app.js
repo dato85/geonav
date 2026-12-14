@@ -2336,6 +2336,18 @@ drawPlaces();
 
 loadCams();
 drawChargers();
+// Tesla hides or shrinks the browser while reversing (the rear camera takes the screen). When the page comes back,
+// fit the map to the new window and, mid-trip, snap the view back onto the car.
+{ let backT = 0;
+  const comeBack = () => { clearTimeout(backT); backT = setTimeout(() => {
+    if (document.hidden) return;
+    map.resize();
+    if (navigating) setFollow(true);
+  }, 400); };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) comeBack(); });
+  addEventListener('pageshow', comeBack);
+  addEventListener('focus', comeBack);
+  addEventListener('resize', comeBack); }
 { const a = store.get('activeNav'); // the page was closed mid-trip (less than 2 h ago): pick the trip up again
   if (a && a.dest && Date.now() - a.t < 2 * 3600e3) { resumeNav = true; setDestination(a.dest.lat, a.dest.lng, a.name || a.dest.name, a.addr || '', true); toast('ნავიგაცია გრძელდება', 3000); } }
 const fromParam = new URLSearchParams(location.search).get('from'); // testing: ?from=lat,lng sets a fixed start point
